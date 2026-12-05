@@ -41,7 +41,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   king: { name: 'Zombie King', r: 34, hp: 2600, speed: 44, dmg: 20, xp: 100, mass: 25, boss: true },
 };
 
-export type WeaponId = 'bolt' | 'blades' | 'pulse' | 'zap' | 'bomb';
+export type WeaponId = 'slash' | 'bolt' | 'blades' | 'pulse' | 'zap' | 'bomb';
 
 export interface WeaponDef {
   name: string;
@@ -52,6 +52,12 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  slash: {
+    name: 'Sword Slash',
+    icon: '⚔️',
+    desc: 'Swings where you run, then behind you.',
+    ups: ['Swings where you run, then behind you.', 'More damage, faster', 'Wider and longer swing', 'More damage, faster', 'Huge swing, more damage'],
+  },
   bolt: {
     name: 'Magic Bolt',
     icon: '✨',
@@ -60,7 +66,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
   blades: {
     name: 'Orbit Blades',
-    icon: '🗡️',
+    icon: '🌀',
     desc: 'Blades spin around you.',
     ups: ['2 blades spin around you.', '+1 blade', 'More damage, wider spin', '+1 blade', '+1 blade, more damage'],
   },
@@ -85,6 +91,16 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 };
 
 /** per-level stats of each weapon (index = level - 1) */
+export const SLASH = {
+  cd: [1.05, 0.95, 0.9, 0.85, 0.75],
+  dmg: [14, 18, 20, 23, 30],
+  radius: [58, 60, 70, 72, 84],
+  /** half the swing angle, radians */
+  arc: [1.1, 1.1, 1.3, 1.3, 1.45],
+  /** from this level it also swings behind */
+  back: 1,
+  knock: 150,
+};
 export const BOLT = {
   cd: [0.9, 0.85, 0.8, 0.7, 0.6],
   count: [1, 1, 2, 2, 3],

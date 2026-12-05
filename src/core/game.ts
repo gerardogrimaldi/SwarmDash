@@ -1,6 +1,6 @@
 import { mulberry32 } from './rng.ts';
 import {
-  BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
+  SLASH, BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
   PASSIVES, PULSE, RUN_TIME, SCRIPT, WEAPONS, ZAP, hpScale, spawnRate, xpNeed,
 } from './defs.ts';
 import type { EnemyKind, PassiveId, WeaponId } from './defs.ts';
@@ -66,6 +66,8 @@ export interface Owned {
   level: number;
   /** seconds until it fires again */
   t: number;
+  /** seconds until a follow-up swing (sword's back swing) */
+  pend?: number;
 }
 
 export type Choice =
@@ -77,6 +79,8 @@ export type GameEvent =
   | { type: 'hit'; x: number; y: number; dmg: number }
   | { type: 'kill'; x: number; y: number; kind: EnemyKind }
   | { type: 'shoot'; x: number; y: number }
+  | { type: 'slash'; x: number; y: number; a: number; r: number; arc: number }
+  | { type: 'spark'; x: number; y: number }
   | { type: 'pulse'; x: number; y: number; r: number }
   | { type: 'zap'; pts: { x: number; y: number }[] }
   | { type: 'boom'; x: number; y: number; r: number }
@@ -94,12 +98,12 @@ export class Game {
   readonly rng: () => number;
   time = 0;
   status: 'playing' | 'won' | 'lost' = 'playing';
-  hero = { x: 0, y: 0, r: HERO_R, hp: HERO_HP, face: 1, moving: false, hurt: 0 };
+  hero = { x: 0, y: 0, r: HERO_R, hp: HERO_HP, face: 1, moving: false, hurt: 0, ax: 1, ay: 0 };
   enemies: Enemy[] = [];
   bullets: Bullet[] = [];
   bombs: Bomb[] = [];
   pickups: Pickup[] = [];
-  weapons: Owned[] = [{ id: 'bolt', level: 1, t: 0.4 }];
+  weapons: Owned[] = [{ id: 'slash', level: 1, t: 0.4 }];
   passives: Record<PassiveId, number> = { might: 0, haste: 0, swift: 0, magnet: 0, vigor: 0, regen: 0 };
   level = 1;
   xp = 0;
@@ -172,6 +176,11 @@ export class Game {
     h.y += my * this.speed * dt;
     h.moving = m > 0.05;
     if (Math.abs(mx) > 0.05) h.face = mx > 0 ? 1 : -1;
+    if (h.moving) {
+      // the sword swings where you last ran
+      h.ax = mx / m;
+      h.ay = my / m;
+    }
     h.hurt = Math.max(0, h.hurt - dt);
     h.hp = Math.min(this.maxHp, h.hp + 0.5 * this.passives.regen * dt);
 
@@ -459,9 +468,20 @@ export class Game {
         }
         continue;
       }
+      if (w.pend !== undefined && w.pend > 0) {
+        w.pend -= dt;
+        if (w.pend <= 0) this.swingSlash(i, Math.atan2(h.ay, h.ax) + Math.PI);
+      }
       w.t -= dt;
       if (w.t > 0) continue;
       switch (w.id) {
+        case 'slash': {
+          // front swing now, the back swing a moment later
+          this.swingSlash(i, Math.atan2(h.ay, h.ax));
+          if (w.level >= SLASH.back) w.pend = 0.16;
+          w.t = SLASH.cd[i] * this.haste;
+          break;
+        }
         case 'bolt': {
           const targets = this.closest(BOLT.range, BOLT.count[i]);
           if (targets.length === 0) {
@@ -537,6 +557,24 @@ export class Game {
     }
   }
 
+  /** one sword swing from the hero toward angle a */
+  private swingSlash(i: number, a: number): void {
+    const h = this.hero;
+    const r = SLASH.radius[i];
+    const arc = SLASH.arc[i];
+    for (const e of this.near(h.x, h.y, r)) {
+      const dx = e.x - h.x;
+      const dy = e.y - h.y;
+      const d = Math.hypot(dx, dy) || 1;
+      let diff = Math.abs(Math.atan2(dy, dx) - a) % (Math.PI * 2);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      // monsters right on top of you always get hit; others must be inside the swing
+      if (d > e.r + h.r && diff > arc + Math.atan(e.r / d)) continue;
+      this.hurt(e, SLASH.dmg[i], dx / d, dy / d, SLASH.knock);
+    }
+    this.events.push({ type: 'slash', x: h.x, y: h.y, a, r, arc });
+  }
+
   private moveBullets(dt: number): void {
     const buf: Enemy[] = [];
     let w = 0;
@@ -549,6 +587,7 @@ export class Game {
         for (const e of this.near(b.x, b.y, 5, buf)) {
           if (b.hit.includes(e.id)) continue;
           b.hit.push(e.id);
+          this.events.push({ type: 'spark', x: b.x, y: b.y });
           const s = Math.hypot(b.vx, b.vy) || 1;
           this.hurt(e, b.dmg, b.vx / s, b.vy / s, 60);
           if (b.pierce-- <= 0) {

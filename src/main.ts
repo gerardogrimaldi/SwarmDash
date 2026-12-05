@@ -141,8 +141,19 @@ function showMenu(): void {
   show('menu');
 }
 
+// testing helper: ?give=bolt:3,zap starts the run with those weapons (level after the colon)
+const give = (new URLSearchParams(location.search).get('give') ?? '').split(',').filter(Boolean);
+
 function startRun(): void {
   game = new Game();
+  for (const g of give) {
+    const [id, lv] = g.split(':');
+    if (!(id in WEAPONS)) continue;
+    const level = Math.min(5, Math.max(1, Number(lv) || 1));
+    const owned = game.weapons.find((w) => w.id === id);
+    if (owned) owned.level = level;
+    else game.weapons.push({ id: id as keyof typeof WEAPONS, level, t: 0.3 });
+  }
   resize();
   pointer.down = false;
   mode = 'play';

@@ -19,7 +19,8 @@
 ## Weapons
 | Weapon | What it does |
 |---|---|
-| Magic Bolt (start) | shoots the closest monster; more bolts and pierce with levels |
+| Sword Slash (start) | swings where you run, then behind you a moment later; wider and harder with levels |
+| Magic Bolt | glowing star shots at the closest monster; more bolts and pierce with levels |
 | Orbit Blades | blades circle the hero, each monster can be cut every 0.35 s |
 | Shockwave | ring around the hero that hits and pushes back |
 | Chain Zap | lightning jumps between nearby monsters |
@@ -33,6 +34,9 @@ Regrowth (healing over time).
 2:10 mummies · 2:30 zombie circle · 3:10 brutes · 3:20 Big Slime · 3:30 ghost circle ·
 4:00 Zombie King · 4:30 mummy circle · 5:00 win.
 Spawn rate grows from 1.6/s, monster health grows over time.
+
+## Testing
+`?give=bolt:3,zap` starts a run with those weapons (level after the colon).
 
 ## Balance
 `npm run sim`: a simple dodging bot survives about half of its runs, so a person should win
