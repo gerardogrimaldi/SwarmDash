@@ -1,0 +1,661 @@
+import { mulberry32 } from './rng.ts';
+import {
+  BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
+  PASSIVES, PULSE, RUN_TIME, SCRIPT, WEAPONS, ZAP, hpScale, spawnRate, xpNeed,
+} from './defs.ts';
+import type { EnemyKind, PassiveId, WeaponId } from './defs.ts';
+
+export interface Enemy {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  dmg: number;
+  mass: number;
+  /** knockback velocity, fades fast */
+  kx: number;
+  ky: number;
+  /** seconds until it can bite again */
+  bite: number;
+  /** seconds until blades can cut it again */
+  cut: number;
+  /** white flash after a hit */
+  flash: number;
+  /** animation offset */
+  seed: number;
+  dead: boolean;
+}
+
+export interface Bullet {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dmg: number;
+  pierce: number;
+  life: number;
+  hit: number[];
+}
+
+export interface Bomb {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  t: number;
+  dmg: number;
+  r: number;
+}
+
+export interface Pickup {
+  kind: 'gem' | 'heart' | 'magnet';
+  x: number;
+  y: number;
+  /** xp for gems */
+  value: number;
+  pulled: boolean;
+  speed: number;
+}
+
+export interface Owned {
+  id: WeaponId;
+  level: number;
+  /** seconds until it fires again */
+  t: number;
+}
+
+export type Choice =
+  | { kind: 'weapon'; id: WeaponId; level: number }
+  | { kind: 'passive'; id: PassiveId; level: number }
+  | { kind: 'heal' };
+
+export type GameEvent =
+  | { type: 'hit'; x: number; y: number; dmg: number }
+  | { type: 'kill'; x: number; y: number; kind: EnemyKind }
+  | { type: 'shoot'; x: number; y: number }
+  | { type: 'pulse'; x: number; y: number; r: number }
+  | { type: 'zap'; pts: { x: number; y: number }[] }
+  | { type: 'boom'; x: number; y: number; r: number }
+  | { type: 'hurt'; dmg: number }
+  | { type: 'pickup'; kind: Pickup['kind'] }
+  | { type: 'boss'; kind: EnemyKind }
+  | { type: 'levelup' }
+  | { type: 'won' }
+  | { type: 'lost' };
+
+const CELL = 40;
+const key = (cx: number, cy: number) => ((cx & 0xffff) << 16) | (cy & 0xffff);
+
+export class Game {
+  readonly rng: () => number;
+  time = 0;
+  status: 'playing' | 'won' | 'lost' = 'playing';
+  hero = { x: 0, y: 0, r: HERO_R, hp: HERO_HP, face: 1, moving: false, hurt: 0 };
+  enemies: Enemy[] = [];
+  bullets: Bullet[] = [];
+  bombs: Bomb[] = [];
+  pickups: Pickup[] = [];
+  weapons: Owned[] = [{ id: 'bolt', level: 1, t: 0.4 }];
+  passives: Record<PassiveId, number> = { might: 0, haste: 0, swift: 0, magnet: 0, vigor: 0, regen: 0 };
+  level = 1;
+  xp = 0;
+  kills = 0;
+  bladeAngle = 0;
+  /** level-up cards waiting for a pick; the game is paused while set */
+  choices: Choice[] | null = null;
+  pendingLevels = 0;
+  events: GameEvent[] = [];
+  /** visible area in world units (set by the screen) */
+  viewW = 420;
+  viewH = 800;
+  private spawnAcc = 0;
+  private scriptAt = 0;
+  private nextId = 1;
+  private grid = new Map<number, Enemy[]>();
+
+  constructor(seed = Date.now()) {
+    this.rng = mulberry32(seed);
+  }
+
+  // ---- stats -------------------------------------------------------------
+
+  get might(): number {
+    return 1 + 0.12 * this.passives.might;
+  }
+  get haste(): number {
+    return 1 - 0.08 * this.passives.haste;
+  }
+  get speed(): number {
+    return HERO_SPEED * (1 + 0.1 * this.passives.swift);
+  }
+  get magnet(): number {
+    return BASE_MAGNET * (1 + 0.4 * this.passives.magnet);
+  }
+  get maxHp(): number {
+    return HERO_HP + 20 * this.passives.vigor;
+  }
+  get xpNeed(): number {
+    return xpNeed(this.level);
+  }
+  weaponLevel(id: WeaponId): number {
+    return this.weapons.find((w) => w.id === id)?.level ?? 0;
+  }
+
+  setView(w: number, h: number): void {
+    this.viewW = w;
+    this.viewH = h;
+  }
+
+  /** where new monsters appear: just outside the screen */
+  private get spawnR(): number {
+    return Math.hypot(this.viewW, this.viewH) / 2 + 30;
+  }
+
+  // ---- main step ---------------------------------------------------------
+
+  /** advance the world; (mx, my) is the move direction, length 0..1 */
+  step(dt: number, mx: number, my: number): void {
+    if (this.status !== 'playing' || this.choices) return;
+    this.time += dt;
+    const h = this.hero;
+
+    const m = Math.hypot(mx, my);
+    if (m > 1) {
+      mx /= m;
+      my /= m;
+    }
+    h.x += mx * this.speed * dt;
+    h.y += my * this.speed * dt;
+    h.moving = m > 0.05;
+    if (Math.abs(mx) > 0.05) h.face = mx > 0 ? 1 : -1;
+    h.hurt = Math.max(0, h.hurt - dt);
+    h.hp = Math.min(this.maxHp, h.hp + 0.5 * this.passives.regen * dt);
+
+    this.spawn(dt);
+    this.moveEnemies(dt);
+    this.buildGrid();
+    this.separate();
+    this.fireWeapons(dt);
+    this.moveBullets(dt);
+    this.moveBombs(dt);
+    this.sweepDead();
+    this.movePickups(dt);
+
+    while (this.xp >= this.xpNeed) {
+      this.xp -= this.xpNeed;
+      this.level++;
+      this.pendingLevels++;
+    }
+    if (this.pendingLevels > 0 && !this.choices) {
+      this.choices = this.makeChoices();
+      this.events.push({ type: 'levelup' });
+    }
+
+    if (h.hp <= 0) {
+      h.hp = 0;
+      this.status = 'lost';
+      this.events.push({ type: 'lost' });
+    } else if (this.time >= RUN_TIME) {
+      this.status = 'won';
+      this.events.push({ type: 'won' });
+    }
+  }
+
+  // ---- monsters ----------------------------------------------------------
+
+  private spawnEnemy(kind: EnemyKind, x: number, y: number): Enemy {
+    const d = ENEMIES[kind];
+    const hp = Math.round(d.hp * (d.boss ? 1 : hpScale(this.time)));
+    const e: Enemy = {
+      id: this.nextId++, kind, x, y, r: d.r, hp, maxHp: hp, speed: d.speed * (0.9 + this.rng() * 0.2),
+      dmg: d.dmg, mass: d.mass, kx: 0, ky: 0, bite: 0, cut: 0, flash: 0, seed: this.rng() * 10, dead: false,
+    };
+    this.enemies.push(e);
+    return e;
+  }
+
+  private ringPoint(r = this.spawnR): { x: number; y: number } {
+    const a = this.rng() * Math.PI * 2;
+    return { x: this.hero.x + Math.cos(a) * r, y: this.hero.y + Math.sin(a) * r };
+  }
+
+  private pickKind(): EnemyKind {
+    let mix = MIX[0][1];
+    for (const [t, w] of MIX) if (this.time >= t) mix = w;
+    const entries = Object.entries(mix) as [EnemyKind, number][];
+    let total = 0;
+    for (const [, w] of entries) total += w;
+    let r = this.rng() * total;
+    for (const [k, w] of entries) if ((r -= w) <= 0) return k;
+    return entries[0][0];
+  }
+
+  private spawn(dt: number): void {
+    while (this.scriptAt < SCRIPT.length && this.time >= SCRIPT[this.scriptAt].t) {
+      const s = SCRIPT[this.scriptAt++];
+      if (s.kind === 'boss') {
+        const p = this.ringPoint();
+        this.spawnEnemy(s.enemy, p.x, p.y);
+        this.events.push({ type: 'boss', kind: s.enemy });
+      } else {
+        // a closing circle of monsters
+        for (let i = 0; i < s.count; i++) {
+          const a = (i / s.count) * Math.PI * 2;
+          this.spawnEnemy(s.enemy, this.hero.x + Math.cos(a) * this.spawnR, this.hero.y + Math.sin(a) * this.spawnR);
+        }
+      }
+    }
+    this.spawnAcc += spawnRate(this.time) * dt;
+    while (this.spawnAcc >= 1) {
+      this.spawnAcc--;
+      if (this.enemies.length >= MAX_ENEMIES) continue;
+      const p = this.ringPoint();
+      this.spawnEnemy(this.pickKind(), p.x, p.y);
+    }
+  }
+
+  private moveEnemies(dt: number): void {
+    const h = this.hero;
+    const fade = Math.exp(-9 * dt);
+    const far = this.spawnR * 1.5;
+    for (const e of this.enemies) {
+      let dx = h.x - e.x;
+      let dy = h.y - e.y;
+      let d = Math.hypot(dx, dy) || 1;
+      // stragglers left far behind come back on the other side
+      if (d > far && !ENEMIES[e.kind].boss) {
+        const p = this.ringPoint();
+        e.x = p.x;
+        e.y = p.y;
+        dx = h.x - e.x;
+        dy = h.y - e.y;
+        d = Math.hypot(dx, dy) || 1;
+      }
+      let vx = (dx / d) * e.speed;
+      let vy = (dy / d) * e.speed;
+      if (e.kind === 'bat') {
+        // bats flutter from side to side
+        const w = Math.sin(this.time * 6 + e.seed) * 0.8;
+        vx += (-dy / d) * e.speed * w;
+        vy += (dx / d) * e.speed * w;
+      }
+      e.x += (vx + e.kx) * dt;
+      e.y += (vy + e.ky) * dt;
+      e.kx *= fade;
+      e.ky *= fade;
+      e.bite = Math.max(0, e.bite - dt);
+      e.cut = Math.max(0, e.cut - dt);
+      e.flash = Math.max(0, e.flash - dt);
+      if (d < e.r + h.r && e.bite <= 0) {
+        e.bite = 0.8;
+        h.hp -= e.dmg;
+        h.hurt = 0.25;
+        this.events.push({ type: 'hurt', dmg: e.dmg });
+      }
+    }
+  }
+
+  private buildGrid(): void {
+    this.grid.clear();
+    for (const e of this.enemies) {
+      const k = key(Math.floor(e.x / CELL), Math.floor(e.y / CELL));
+      const list = this.grid.get(k);
+      if (list) list.push(e);
+      else this.grid.set(k, [e]);
+    }
+  }
+
+  /** every living monster whose body might touch the circle (x, y, r) */
+  private near(x: number, y: number, r: number, out: Enemy[] = []): Enemy[] {
+    out.length = 0;
+    const pad = r + 34; // biggest monster radius
+    const x0 = Math.floor((x - pad) / CELL);
+    const x1 = Math.floor((x + pad) / CELL);
+    const y0 = Math.floor((y - pad) / CELL);
+    const y1 = Math.floor((y + pad) / CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        const list = this.grid.get(key(cx, cy));
+        if (!list) continue;
+        for (const e of list) {
+          if (e.dead) continue;
+          const dx = e.x - x;
+          const dy = e.y - y;
+          const rr = e.r + r;
+          if (dx * dx + dy * dy < rr * rr) out.push(e);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** monsters push each other apart so they form a crowd, not a single blob */
+  private separate(): void {
+    const buf: Enemy[] = [];
+    for (const e of this.enemies) {
+      if (ENEMIES[e.kind].phase) continue;
+      this.near(e.x, e.y, e.r, buf);
+      for (const o of buf) {
+        if (o.id <= e.id || ENEMIES[o.kind].phase) continue;
+        const dx = o.x - e.x;
+        const dy = o.y - e.y;
+        const d = Math.hypot(dx, dy) || 0.01;
+        const overlap = e.r + o.r - d;
+        if (overlap <= 0) continue;
+        const total = e.mass + o.mass;
+        const push = Math.min(overlap, 6) * 0.5;
+        e.x -= (dx / d) * push * (o.mass / total) * 2;
+        e.y -= (dy / d) * push * (o.mass / total) * 2;
+        o.x += (dx / d) * push * (e.mass / total) * 2;
+        o.y += (dy / d) * push * (e.mass / total) * 2;
+      }
+    }
+  }
+
+  /** hurt a monster; (nx, ny) is the push direction */
+  private hurt(e: Enemy, dmg: number, nx = 0, ny = 0, knock = 0): void {
+    if (e.dead) return;
+    const amount = Math.round(dmg * this.might);
+    e.hp -= amount;
+    e.flash = 0.09;
+    if (knock) {
+      e.kx += (nx * knock) / e.mass;
+      e.ky += (ny * knock) / e.mass;
+    }
+    this.events.push({ type: 'hit', x: e.x, y: e.y - e.r, dmg: amount });
+    if (e.hp <= 0) e.dead = true;
+  }
+
+  private sweepDead(): void {
+    let w = 0;
+    const born: [EnemyKind, number, number][] = [];
+    for (const e of this.enemies) {
+      if (!e.dead) {
+        this.enemies[w++] = e;
+        continue;
+      }
+      const d = ENEMIES[e.kind];
+      this.kills++;
+      this.events.push({ type: 'kill', x: e.x, y: e.y, kind: e.kind });
+      this.drop(e.x, e.y, d.xp);
+      if (d.boss) {
+        this.pickups.push({ kind: 'heart', x: e.x + 14, y: e.y, value: 0, pulled: false, speed: 0 });
+        this.pickups.push({ kind: 'magnet', x: e.x - 14, y: e.y, value: 0, pulled: false, speed: 0 });
+      } else {
+        const r = this.rng();
+        if (r < 0.012) this.pickups.push({ kind: 'heart', x: e.x, y: e.y, value: 0, pulled: false, speed: 0 });
+        else if (r < 0.016) this.pickups.push({ kind: 'magnet', x: e.x, y: e.y, value: 0, pulled: false, speed: 0 });
+      }
+      if (d.splits) {
+        for (let i = 0; i < d.splits.count; i++) {
+          const a = (i / d.splits.count) * Math.PI * 2;
+          born.push([d.splits.kind, e.x + Math.cos(a) * e.r * 0.6, e.y + Math.sin(a) * e.r * 0.6]);
+        }
+      }
+    }
+    this.enemies.length = w;
+    for (const [k, x, y] of born) {
+      const c = this.spawnEnemy(k, x, y);
+      // splits pop outward
+      c.kx = (this.rng() - 0.5) * 160;
+      c.ky = (this.rng() - 0.5) * 160;
+    }
+  }
+
+  private drop(x: number, y: number, xp: number): void {
+    // too many gems on the ground: fold the oldest into the next one
+    if (this.pickups.length > 500) {
+      const i = this.pickups.findIndex((p) => p.kind === 'gem' && !p.pulled);
+      const j = this.pickups.findIndex((p, n) => n > i && p.kind === 'gem' && !p.pulled);
+      if (i >= 0 && j >= 0) {
+        this.pickups[j].value += this.pickups[i].value;
+        this.pickups.splice(i, 1);
+      }
+    }
+    this.pickups.push({ kind: 'gem', x, y, value: xp, pulled: false, speed: 0 });
+  }
+
+  // ---- weapons -----------------------------------------------------------
+
+  /** living monsters sorted by distance to the hero, within range */
+  private closest(range: number, n: number): Enemy[] {
+    const h = this.hero;
+    const list: [number, Enemy][] = [];
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - h.x, e.y - h.y);
+      if (d <= range) list.push([d, e]);
+    }
+    list.sort((a, b) => a[0] - b[0]);
+    return list.slice(0, n).map((p) => p[1]);
+  }
+
+  private onScreen(e: Enemy): boolean {
+    return Math.abs(e.x - this.hero.x) < this.viewW / 2 && Math.abs(e.y - this.hero.y) < this.viewH / 2;
+  }
+
+  private fireWeapons(dt: number): void {
+    const h = this.hero;
+    const buf: Enemy[] = [];
+    for (const w of this.weapons) {
+      const i = w.level - 1;
+      if (w.id === 'blades') {
+        this.bladeAngle += BLADES.spin * dt;
+        const n = BLADES.count[i];
+        for (let b = 0; b < n; b++) {
+          const a = this.bladeAngle + (b / n) * Math.PI * 2;
+          const bx = h.x + Math.cos(a) * BLADES.radius[i];
+          const by = h.y + Math.sin(a) * BLADES.radius[i];
+          for (const e of this.near(bx, by, BLADES.r, buf)) {
+            if (e.cut > 0) continue;
+            e.cut = BLADES.rehit;
+            const d = Math.hypot(e.x - h.x, e.y - h.y) || 1;
+            this.hurt(e, BLADES.dmg[i], (e.x - h.x) / d, (e.y - h.y) / d, 90);
+          }
+        }
+        continue;
+      }
+      w.t -= dt;
+      if (w.t > 0) continue;
+      switch (w.id) {
+        case 'bolt': {
+          const targets = this.closest(BOLT.range, BOLT.count[i]);
+          if (targets.length === 0) {
+            w.t = 0.1;
+            continue;
+          }
+          for (let k = 0; k < BOLT.count[i]; k++) {
+            const t = targets[k % targets.length];
+            const spread = targets.length < BOLT.count[i] && k >= targets.length ? (k - targets.length + 1) * 0.25 : 0;
+            const a = Math.atan2(t.y - h.y, t.x - h.x) + spread;
+            this.bullets.push({
+              x: h.x, y: h.y, vx: Math.cos(a) * BOLT.speed, vy: Math.sin(a) * BOLT.speed,
+              dmg: BOLT.dmg[i], pierce: BOLT.pierce[i], life: 1.2, hit: [],
+            });
+          }
+          this.events.push({ type: 'shoot', x: h.x, y: h.y });
+          w.t = BOLT.cd[i] * this.haste;
+          break;
+        }
+        case 'pulse': {
+          const r = PULSE.radius[i];
+          for (const e of this.near(h.x, h.y, r, buf)) {
+            const d = Math.hypot(e.x - h.x, e.y - h.y) || 1;
+            this.hurt(e, PULSE.dmg[i], (e.x - h.x) / d, (e.y - h.y) / d, PULSE.knock);
+          }
+          this.events.push({ type: 'pulse', x: h.x, y: h.y, r });
+          w.t = PULSE.cd[i] * this.haste;
+          break;
+        }
+        case 'zap': {
+          const first = this.closest(ZAP.reach, 1)[0];
+          if (!first) {
+            w.t = 0.1;
+            continue;
+          }
+          const pts = [{ x: h.x, y: h.y }];
+          const hitIds = new Set<number>();
+          let cur: Enemy | undefined = first;
+          for (let k = 0; k < ZAP.jumps[i] && cur; k++) {
+            hitIds.add(cur.id);
+            pts.push({ x: cur.x, y: cur.y });
+            this.hurt(cur, ZAP.dmg[i]);
+            let best: Enemy | undefined;
+            let bestD = ZAP.hop;
+            for (const o of this.near(cur.x, cur.y, ZAP.hop, buf)) {
+              if (hitIds.has(o.id)) continue;
+              const d = Math.hypot(o.x - cur.x, o.y - cur.y);
+              if (d < bestD) {
+                bestD = d;
+                best = o;
+              }
+            }
+            cur = best;
+          }
+          this.events.push({ type: 'zap', pts });
+          w.t = ZAP.cd[i] * this.haste;
+          break;
+        }
+        case 'bomb': {
+          const pool = this.enemies.filter((e) => !e.dead && this.onScreen(e));
+          if (pool.length === 0) {
+            w.t = 0.2;
+            continue;
+          }
+          for (let k = 0; k < BOMB.count[i]; k++) {
+            const t = pool[Math.floor(this.rng() * pool.length)];
+            this.bombs.push({ x0: h.x, y0: h.y, x1: t.x, y1: t.y, t: 0, dmg: BOMB.dmg[i], r: BOMB.radius[i] });
+          }
+          w.t = BOMB.cd[i] * this.haste;
+          break;
+        }
+      }
+    }
+  }
+
+  private moveBullets(dt: number): void {
+    const buf: Enemy[] = [];
+    let w = 0;
+    for (const b of this.bullets) {
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.life -= dt;
+      let alive = b.life > 0;
+      if (alive) {
+        for (const e of this.near(b.x, b.y, 5, buf)) {
+          if (b.hit.includes(e.id)) continue;
+          b.hit.push(e.id);
+          const s = Math.hypot(b.vx, b.vy) || 1;
+          this.hurt(e, b.dmg, b.vx / s, b.vy / s, 60);
+          if (b.pierce-- <= 0) {
+            alive = false;
+            break;
+          }
+        }
+      }
+      if (alive) this.bullets[w++] = b;
+    }
+    this.bullets.length = w;
+  }
+
+  private moveBombs(dt: number): void {
+    const buf: Enemy[] = [];
+    let w = 0;
+    for (const b of this.bombs) {
+      b.t += dt / BOMB.flight;
+      if (b.t < 1) {
+        this.bombs[w++] = b;
+        continue;
+      }
+      for (const e of this.near(b.x1, b.y1, b.r, buf)) {
+        const d = Math.hypot(e.x - b.x1, e.y - b.y1) || 1;
+        this.hurt(e, b.dmg, (e.x - b.x1) / d, (e.y - b.y1) / d, 140);
+      }
+      this.events.push({ type: 'boom', x: b.x1, y: b.y1, r: b.r });
+    }
+    this.bombs.length = w;
+  }
+
+  // ---- pickups -----------------------------------------------------------
+
+  private movePickups(dt: number): void {
+    const h = this.hero;
+    const mag = this.magnet;
+    let w = 0;
+    for (const p of this.pickups) {
+      const dx = h.x - p.x;
+      const dy = h.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (!p.pulled && d < (p.kind === 'gem' ? mag : 26)) p.pulled = true;
+      if (p.pulled) {
+        p.speed = Math.min(650, p.speed + 900 * dt);
+        const s = Math.min(d, p.speed * dt);
+        p.x += (dx / d) * s;
+        p.y += (dy / d) * s;
+      }
+      if (d < h.r + 6) {
+        if (p.kind === 'gem') this.xp += p.value;
+        else if (p.kind === 'heart') h.hp = Math.min(this.maxHp, h.hp + 30);
+        else for (const g of this.pickups) if (g.kind === 'gem') g.pulled = true;
+        this.events.push({ type: 'pickup', kind: p.kind });
+        continue;
+      }
+      this.pickups[w++] = p;
+    }
+    this.pickups.length = w;
+  }
+
+  // ---- level-ups ---------------------------------------------------------
+
+  private makeChoices(): Choice[] {
+    const pool: [Choice, number][] = [];
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      const lv = this.weaponLevel(id);
+      if (lv === 0) pool.push([{ kind: 'weapon', id, level: 1 }, 1.4]);
+      else if (lv < MAX_LEVEL) pool.push([{ kind: 'weapon', id, level: lv + 1 }, 1.2]);
+    }
+    for (const id of Object.keys(PASSIVES) as PassiveId[]) {
+      const lv = this.passives[id];
+      if (lv < MAX_LEVEL) pool.push([{ kind: 'passive', id, level: lv + 1 }, 0.8]);
+    }
+    const out: Choice[] = [];
+    while (out.length < 3 && pool.length > 0) {
+      let total = 0;
+      for (const [, w] of pool) total += w;
+      let r = this.rng() * total;
+      let i = 0;
+      for (; i < pool.length - 1; i++) if ((r -= pool[i][1]) <= 0) break;
+      out.push(pool[i][0]);
+      pool.splice(i, 1);
+    }
+    if (out.length === 0) out.push({ kind: 'heal' });
+    return out;
+  }
+
+  choose(index: number): void {
+    const c = this.choices?.[index];
+    if (!c) return;
+    if (c.kind === 'weapon') {
+      const w = this.weapons.find((o) => o.id === c.id);
+      if (w) w.level = c.level;
+      else this.weapons.push({ id: c.id, level: 1, t: 0.3 });
+    } else if (c.kind === 'passive') {
+      this.passives[c.id] = c.level;
+      if (c.id === 'vigor') this.hero.hp = Math.min(this.maxHp, this.hero.hp + 20);
+    } else {
+      this.hero.hp = Math.min(this.maxHp, this.hero.hp + this.maxHp * 0.5);
+    }
+    this.pendingLevels--;
+    this.choices = this.pendingLevels > 0 ? this.makeChoices() : null;
+  }
+
+  drainEvents(): GameEvent[] {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+}
