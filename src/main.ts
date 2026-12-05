@@ -78,6 +78,8 @@ resize();
 // Mouse: the hero runs toward the cursor while the button is held. Keys (WASD/arrows) work too.
 
 const STICK_R = 60; // how far the knob can travel (px)
+const STICK_DEAD = 4; // ignore tiny wobbles of the thumb (px)
+const STICK_FULL = 22; // push this far past the dead zone for full speed (px)
 const pointer = { down: false, x: 0, y: 0, ox: 0, oy: 0, id: -1, touch: false };
 const stickEl = document.getElementById('stick')!;
 const knobEl = stickEl.firstElementChild as HTMLElement;
@@ -138,8 +140,9 @@ function moveInput(): [number, number] {
     const dx = pointer.x - pointer.ox;
     const dy = pointer.y - pointer.oy;
     const d = Math.hypot(dx, dy);
-    if (d < 6) return [0, 0];
-    const s = Math.min(1, (d - 6) / (STICK_R * 0.7));
+    // sensitive: a small dead zone, and full speed after a short push
+    if (d < STICK_DEAD) return [0, 0];
+    const s = Math.min(1, (d - STICK_DEAD) / STICK_FULL);
     return [(dx / d) * s, (dy / d) * s];
   }
   if (pointer.down) {
