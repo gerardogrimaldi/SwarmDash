@@ -1,7 +1,7 @@
 import { mulberry32 } from './rng.ts';
-import { pushOut } from './scenery.ts';
+import { decoIn, pushOut } from './scenery.ts';
 import {
-  WAIL, POUNCE, SLASH, BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
+  CHARGE, SUMMON, SLAM, WAIL, POUNCE, SLASH, BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
   PASSIVES, PULSE, RUN_TIME, SCRIPT, WEAPONS, ZAP, hpScale, spawnRate, xpNeed,
 } from './defs.ts';
 import type { EnemyKind, PassiveId, WeaponId } from './defs.ts';
@@ -30,7 +30,11 @@ export interface Enemy {
   seed: number;
   dead: boolean;
   /** boss moves: what it is doing and for how long */
-  mode?: 'walk' | 'crouch' | 'leap' | 'rest' | 'vanish' | 'appear' | 'wind' | 'scream';
+  mode?: 'walk' | 'crouch' | 'leap' | 'rest' | 'vanish' | 'appear' | 'wind' | 'scream' | 'aim' | 'dash' | 'dizzy' | 'cast';
+  /** how long the current move lasts in total */
+  md?: number;
+  /** charge direction */
+  ang?: number;
   mt?: number;
   /** seconds until the next special move */
   cd?: number;
@@ -105,6 +109,9 @@ export type GameEvent =
   | { type: 'land'; x: number; y: number; r: number }
   | { type: 'angry'; x: number; y: number; kind: EnemyKind }
   | { type: 'scream'; x: number; y: number; r: number; dur: number }
+  | { type: 'line'; x: number; y: number; a: number; len: number; w: number; dur: number }
+  | { type: 'cast'; x: number; y: number; dur: number }
+  | { type: 'rise'; x: number; y: number }
   | { type: 'levelup' }
   | { type: 'won' }
   | { type: 'lost' };
@@ -298,7 +305,10 @@ export class Game {
     const fade = Math.exp(-9 * dt);
     const far = this.spawnR * 1.5;
     for (const e of this.enemies) {
-      if (e.kind === 'werewolf' && this.wolf(e, dt)) continue;
+      if (e.kind === 'werewolf' && this.pounce(e, dt, POUNCE)) continue;
+      if (e.kind === 'king' && this.pounce(e, dt, SLAM)) continue;
+      if (e.kind === 'pumpkin' && this.charge(e, dt)) continue;
+      if (e.kind === 'necro' && this.necro(e, dt)) continue;
       if (e.kind === 'banshee' && this.wail(e, dt)) continue;
       let dx = h.x - e.x;
       let dy = h.y - e.y;
@@ -336,69 +346,171 @@ export class Game {
     }
   }
 
-  /**
-   * Werewolf moves. Returns true when it handled its own movement this step
-   * (crouching, in the air or resting); false lets it walk like other monsters.
-   */
-  private wolf(e: Enemy, dt: number): boolean {
-    const h = this.hero;
-    if (!e.angry && e.hp < e.maxHp * POUNCE.angryAt) {
+  /** shared start of every boss move: angry check and timers. */
+  private bossTick(e: Enemy, dt: number, angryAt: number, angrySpeed = 1): void {
+    if (!e.angry && e.hp < e.maxHp * angryAt) {
       e.angry = true;
-      e.speed *= POUNCE.angrySpeed;
+      e.speed *= angrySpeed;
       this.events.push({ type: 'angry', x: e.x, y: e.y, kind: e.kind });
     }
     e.mode ??= 'walk';
     e.cd ??= 2;
     e.mt = (e.mt ?? 0) - dt;
-    if (e.mode === 'walk') {
-      e.cd -= dt;
-      const d = Math.hypot(h.x - e.x, h.y - e.y);
-      if (e.cd <= 0 && d < POUNCE.range) {
-        // lock the landing spot where you are now; the red circle shows it
-        e.mode = 'crouch';
-        e.mt = e.angry ? POUNCE.crouchAngry : POUNCE.crouch;
-        e.tx = h.x;
-        e.ty = h.y;
-        this.events.push({ type: 'warn', x: e.tx, y: e.ty, r: POUNCE.radius, dur: e.mt + POUNCE.leap });
-      } else return false;
-    }
+  }
+
+  /** the boss is busy with a move: it doesn't walk, but timers still run */
+  private busy(e: Enemy, dt: number): void {
     e.flash = Math.max(0, e.flash - dt);
     e.cut = Math.max(0, e.cut - dt);
     e.bite = Math.max(0, e.bite - dt);
     e.kx = 0;
     e.ky = 0;
+  }
+
+  private setMode(e: Enemy, mode: NonNullable<Enemy['mode']>, time: number): void {
+    e.mode = mode;
+    e.mt = time;
+    e.md = time;
+  }
+
+  /** hit the hero with a boss move and throw them back from (x, y) */
+  private smack(x: number, y: number, dmg: number, push: number): void {
+    const h = this.hero;
+    const d = Math.hypot(h.x - x, h.y - y) || 1;
+    h.hp -= dmg;
+    h.hurt = 0.35;
+    h.kx += ((h.x - x) / d) * push;
+    h.ky += ((h.y - y) / d) * push;
+    this.events.push({ type: 'hurt', dmg });
+  }
+
+  /**
+   * Werewolf and Zombie King: crouch (red circle where you stand), leap, land, rest.
+   * Returns true when it handled its own movement this step; false lets it walk normally.
+   */
+  private pounce(e: Enemy, dt: number, P: typeof POUNCE | typeof SLAM): boolean {
+    const h = this.hero;
+    this.bossTick(e, dt, P.angryAt, P.angrySpeed);
+    if (e.mode === 'walk') {
+      e.cd! -= dt;
+      if (e.cd! > 0 || Math.hypot(h.x - e.x, h.y - e.y) > P.range) return false;
+      this.setMode(e, 'crouch', e.angry ? P.crouchAngry : P.crouch);
+      e.tx = h.x;
+      e.ty = h.y;
+      this.events.push({ type: 'warn', x: e.tx, y: e.ty, r: P.radius, dur: e.mt! + P.leap });
+    }
+    this.busy(e, dt);
+    if (e.mt! > 0) {
+      if (e.mode === 'leap') {
+        const u = 1 - e.mt! / P.leap;
+        e.x = e.sx! + (e.tx! - e.sx!) * u;
+        e.y = e.sy! + (e.ty! - e.sy!) * u;
+      }
+      return true;
+    }
     if (e.mode === 'crouch') {
-      if (e.mt <= 0) {
-        e.mode = 'leap';
-        e.mt = POUNCE.leap;
-        e.sx = e.x;
-        e.sy = e.y;
-      }
-      return true;
+      this.setMode(e, 'leap', P.leap);
+      e.sx = e.x;
+      e.sy = e.y;
+    } else if (e.mode === 'leap') {
+      e.x = e.tx!;
+      e.y = e.ty!;
+      this.setMode(e, 'rest', P.rest);
+      e.cd = e.angry ? P.everyAngry : P.every;
+      e.bite = 1; // no bite right after landing
+      this.events.push({ type: 'land', x: e.x, y: e.y, r: P.radius });
+      if (Math.hypot(h.x - e.x, h.y - e.y) < P.radius + h.r) this.smack(e.x, e.y, P.dmg, P.push);
+    } else {
+      e.mode = 'walk';
     }
-    if (e.mode === 'leap') {
-      const u = Math.min(1, 1 - e.mt / POUNCE.leap);
-      e.x = e.sx! + (e.tx! - e.sx!) * u;
-      e.y = e.sy! + (e.ty! - e.sy!) * u;
-      if (e.mt <= 0) {
-        e.mode = 'rest';
-        e.mt = POUNCE.rest;
-        e.cd = e.angry ? POUNCE.everyAngry : POUNCE.every;
-        this.events.push({ type: 'land', x: e.x, y: e.y, r: POUNCE.radius });
-        e.bite = 1; // no bite right after landing
-        const d = Math.hypot(h.x - e.x, h.y - e.y) || 1;
-        if (d < POUNCE.radius + h.r) {
-          h.hp -= POUNCE.dmg;
-          h.hurt = 0.35;
-          h.kx += ((h.x - e.x) / d) * POUNCE.push;
-          h.ky += ((h.y - e.y) / d) * POUNCE.push;
-          this.events.push({ type: 'hurt', dmg: POUNCE.dmg });
-        }
-      }
-      return true;
+    return true;
+  }
+
+  /** Pumpkin Brute: aim (red line), charge straight, dizzy */
+  private charge(e: Enemy, dt: number): boolean {
+    const h = this.hero;
+    const C = CHARGE;
+    this.bossTick(e, dt, C.angryAt);
+    if (e.mode === 'walk') {
+      e.cd! -= dt;
+      if (e.cd! > 0 || Math.hypot(h.x - e.x, h.y - e.y) > C.range) return false;
+      this.setMode(e, 'aim', e.angry ? C.aimAngry : C.aim);
+      e.ang = Math.atan2(h.y - e.y, h.x - e.x);
+      this.events.push({ type: 'line', x: e.x, y: e.y, a: e.ang, len: C.length, w: e.r * 2, dur: e.mt! });
     }
-    // resting after a landing: open to hits, doesn't move
-    if (e.mt <= 0) e.mode = 'walk';
+    this.busy(e, dt);
+    if (e.mode === 'dash') {
+      const s = C.speed * dt;
+      e.x += Math.cos(e.ang!) * s;
+      e.y += Math.sin(e.ang!) * s;
+      if (!e.struck && Math.hypot(h.x - e.x, h.y - e.y) < e.r + h.r) {
+        e.struck = true;
+        this.smack(e.x, e.y, C.dmg, C.push);
+      }
+    }
+    if (e.mt! > 0) return true;
+    if (e.mode === 'aim') {
+      this.setMode(e, 'dash', C.length / C.speed);
+      e.struck = false;
+    } else if (e.mode === 'dash') {
+      this.setMode(e, 'dizzy', C.dizzy);
+      e.cd = e.angry ? C.everyAngry : C.every;
+      e.bite = 0.6;
+    } else {
+      e.mode = 'walk';
+    }
+    return true;
+  }
+
+  /** Necromancer: keep away from you, now and then raise zombies from nearby graves */
+  private necro(e: Enemy, dt: number): boolean {
+    const h = this.hero;
+    const S = SUMMON;
+    this.bossTick(e, dt, S.angryAt);
+    if (e.mode === 'walk') {
+      e.cd! -= dt;
+      if (e.cd! <= 0) {
+        this.setMode(e, 'cast', S.cast);
+        this.events.push({ type: 'cast', x: e.x, y: e.y, dur: S.cast });
+      } else {
+        // hover at a distance: back off when you come close
+        const dx = e.x - h.x;
+        const dy = e.y - h.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const dir = d < S.near ? 1 : d > S.far ? -1 : 0;
+        e.x += (dx / d) * dir * e.speed * dt + e.kx * dt;
+        e.y += (dy / d) * dir * e.speed * dt + e.ky * dt;
+        e.kx *= Math.exp(-9 * dt);
+        e.ky *= Math.exp(-9 * dt);
+        e.flash = Math.max(0, e.flash - dt);
+        e.cut = Math.max(0, e.cut - dt);
+        return true;
+      }
+    }
+    this.busy(e, dt);
+    if (e.mt! > 0) return true;
+    // the spell lands: zombies climb out of the graves closest to you (or the bare ground)
+    const n = e.angry ? S.countAngry : S.count;
+    const graves = decoIn(h.x - this.viewW / 2, h.y - this.viewH / 2, h.x + this.viewW / 2, h.y + this.viewH / 2)
+      .filter((d) => d.kind === 'grave' && Math.hypot(d.x - h.x, d.y - h.y) > 60)
+      .sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) - Math.hypot(b.x - h.x, b.y - h.y));
+    for (let i = 0; i < n; i++) {
+      let x: number;
+      let y: number;
+      if (i < graves.length) {
+        x = graves[i].x;
+        y = graves[i].y + 14;
+      } else {
+        const a = this.rng() * Math.PI * 2;
+        const r = 100 + this.rng() * 60;
+        x = h.x + Math.cos(a) * r;
+        y = h.y + Math.sin(a) * r;
+      }
+      this.spawnEnemy('zombie', x, y);
+      this.events.push({ type: 'rise', x, y });
+    }
+    e.mode = 'walk';
+    e.cd = e.angry ? S.everyAngry : S.every;
     return true;
   }
 
@@ -415,8 +527,7 @@ export class Game {
     if (e.mode === 'walk') {
       e.cd -= dt;
       if (e.cd > 0) return false;
-      e.mode = 'vanish';
-      e.mt = WAIL.vanish;
+      this.setMode(e, 'vanish', WAIL.vanish);
     }
     e.flash = Math.max(0, e.flash - dt);
     e.cut = Math.max(0, e.cut - dt);

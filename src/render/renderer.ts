@@ -1,4 +1,4 @@
-import { BLADES, ENEMIES, POUNCE, RUN_TIME, WAIL, WEAPONS } from '../core/defs.ts';
+import { BLADES, ENEMIES, POUNCE, RUN_TIME, SLAM, WAIL, WEAPONS } from '../core/defs.ts';
 import type { Game, GameEvent } from '../core/game.ts';
 import { Sprites, drawHero } from './sprites.ts';
 import { baseY, cover, decoIn, drawDeco, hash, isFlat } from './decor.ts';
@@ -13,6 +13,7 @@ interface Part { x: number; y: number; vx: number; vy: number; t: number; life: 
 interface Ring { x: number; y: number; r: number; t: number; kind: 'pulse' | 'boom' }
 interface Zap { pts: { x: number; y: number }[]; t: number }
 interface Warn { x: number; y: number; r: number; t: number; dur: number }
+interface Line { x: number; y: number; a: number; len: number; w: number; t: number; dur: number }
 interface Slash { a: number; r: number; arc: number; t: number; dir: number }
 
 const SLASH_TIME = 0.22;
@@ -32,6 +33,7 @@ export class Renderer {
   private slashes: Slash[] = [];
   private warns: Warn[] = [];
   private screams: Warn[] = [];
+  private lines: Line[] = [];
   private bannerColor = '#ff5d7a';
   private swing = 1;
   private shake = 0;
@@ -106,6 +108,17 @@ export class Renderer {
         case 'warn':
           this.warns.push({ x: e.x, y: e.y, r: e.r, t: 0, dur: e.dur });
           break;
+        case 'line':
+          this.lines.push({ x: e.x, y: e.y, a: e.a, len: e.len, w: e.w, t: 0, dur: e.dur });
+          break;
+        case 'rise':
+          // dirt bursts out as a zombie climbs up
+          for (let i = 0; i < 12 && this.parts.length < 400; i++) {
+            const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+            const sp = 60 + Math.random() * 90;
+            this.parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: 0.55, color: i % 3 ? '#5a4a3a' : '#9dffb6', r: 2 + Math.random() * 2.5 });
+          }
+          break;
         case 'scream':
           this.screams.push({ x: e.x, y: e.y, r: e.r, t: 0, dur: e.dur });
           this.shake = Math.max(this.shake, 0.25);
@@ -138,6 +151,8 @@ export class Renderer {
     this.rings = this.rings.filter((r) => r.t < 0.35);
     for (const w of this.warns) w.t += dt;
     this.warns = this.warns.filter((w) => w.t < w.dur);
+    for (const l of this.lines) l.t += dt;
+    this.lines = this.lines.filter((l) => l.t < l.dur);
     for (const w of this.screams) w.t += dt;
     this.screams = this.screams.filter((w) => w.t < w.dur);
     for (const sl of this.slashes) sl.t += dt;
@@ -192,6 +207,33 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // charge warnings: a red lane that fills up toward the far end
+    for (const l of this.lines) {
+      const u = l.t / l.dur;
+      ctx.save();
+      ctx.translate(l.x, l.y);
+      ctx.rotate(l.a);
+      ctx.fillStyle = 'rgba(255,50,80,0.16)';
+      ctx.beginPath();
+      ctx.roundRect(0, -l.w / 2, l.len, l.w, l.w / 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,50,80,${0.2 + 0.2 * u})`;
+      ctx.beginPath();
+      ctx.roundRect(0, -l.w / 2, Math.max(l.w, l.len * u), l.w, l.w / 2);
+      ctx.fill();
+      // arrow heads along the lane
+      ctx.fillStyle = `rgba(255,120,130,${0.5 + 0.4 * Math.sin(now * 25)})`;
+      for (let x = 30; x < l.len - 10; x += 46) {
+        ctx.beginPath();
+        ctx.moveTo(x, -8);
+        ctx.lineTo(x + 12, 0);
+        ctx.lineTo(x, 8);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     // shockwave rings sit on the ground
@@ -254,7 +296,16 @@ export class Renderer {
         sqy = 0.8;
         jig = (Math.random() - 0.5) * 2;
       } else if (e.mode === 'leap') {
-        lift = Math.sin(Math.PI * Math.min(1, 1 - mt / POUNCE.leap)) * 60;
+        const md = e.md ?? POUNCE.leap;
+        lift = Math.sin(Math.PI * Math.min(1, 1 - mt / md)) * (e.kind === 'king' ? SLAM.height : POUNCE.height);
+      } else if (e.mode === 'aim') {
+        sqx = 1.08;
+        sqy = 0.9;
+        jig = (Math.random() - 0.5) * 3;
+      } else if (e.mode === 'dash') {
+        if (this.parts.length < 400) {
+          this.parts.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + e.r * 0.6, vx: (Math.random() - 0.5) * 40, vy: -20, t: 0, life: 0.4, color: '#e8762c', r: 2.5 + Math.random() * 2 });
+        }
       } else if (e.mode === 'vanish') {
         ctx.globalAlpha = Math.max(0, mt / WAIL.vanish);
       } else if (e.mode === 'appear') {
@@ -269,6 +320,24 @@ export class Renderer {
       ctx.drawImage(img, -half, -half, half * 2, half * 2);
       ctx.restore();
       ctx.globalAlpha = 1;
+      if (e.mode === 'dizzy') {
+        // stars circling its head
+        for (let k = 0; k < 3; k++) {
+          const a = now * 6 + (k * Math.PI * 2) / 3;
+          ctx.fillStyle = '#ffd34d';
+          ctx.font = '700 12px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('★', e.x + Math.cos(a) * e.r * 0.8, e.y - e.r * 1.6 + Math.sin(a) * 5);
+        }
+      } else if (e.mode === 'cast') {
+        // green spell glow around the necromancer
+        const u = 1 - (e.mt ?? 0) / (e.md ?? 1);
+        ctx.strokeStyle = `rgba(140,255,170,${0.4 + 0.5 * u})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y - e.r * 0.3, e.r * (1.2 + u * 0.8), 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // blades

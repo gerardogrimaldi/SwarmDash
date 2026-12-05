@@ -326,8 +326,153 @@ export function drawBanshee(ctx: Ctx, r: number, f: number): void {
   ctx.stroke();
 }
 
+/** Pumpkin Brute: a carved, glowing pumpkin head on a patched scarecrow body */
+export function drawPumpkin(ctx: Ctx, r: number, f: number): void {
+  shadow(ctx, r, 0.85);
+  const bob = f ? -r * 0.05 : 0;
+  // legs
+  round(ctx, -r * 0.42, r * 0.45 + (f ? -r * 0.05 : 0), r * 0.3, r * 0.5, r * 0.12, '#3a2c4f');
+  round(ctx, r * 0.1, r * 0.45 + (f ? 0 : -r * 0.05), r * 0.3, r * 0.5, r * 0.12, '#3a2c4f');
+  round(ctx, -r * 0.48, r * 0.82, r * 0.4, r * 0.16, r * 0.08, '#2a1f3d');
+  round(ctx, r * 0.06, r * 0.82, r * 0.4, r * 0.16, r * 0.08, '#2a1f3d');
+  // back arm
+  round(ctx, r * 0.2, -r * 0.05 + bob - (f ? r * 0.08 : 0), r * 0.75, r * 0.24, r * 0.12, '#5b3f7a');
+  // patched coat
+  round(ctx, -r * 0.62, -r * 0.2 + bob, r * 1.24, r * 0.82, r * 0.3, '#6b4a8f');
+  round(ctx, -r * 0.4, 0 + bob, r * 0.3, r * 0.28, r * 0.05, '#4f8a5a');
+  ctx.strokeStyle = '#2a1f3d';
+  ctx.lineWidth = r * 0.04;
+  ctx.beginPath();
+  for (let i = 0; i < 3; i++) {
+    ctx.moveTo(-r * 0.36 + i * r * 0.1, -r * 0.02 + bob);
+    ctx.lineTo(-r * 0.36 + i * r * 0.1, r * 0.3 + bob);
+  }
+  ctx.stroke();
+  // straw sticking out
+  ctx.strokeStyle = '#e9c46a';
+  ctx.lineWidth = r * 0.05;
+  ctx.beginPath();
+  for (const [x, a] of [[-r * 0.55, -0.6], [r * 0.55, 0.5], [-r * 0.3, -0.2]] as [number, number][]) {
+    ctx.moveTo(x, r * 0.55 + bob);
+    ctx.lineTo(x + Math.sin(a) * r * 0.25, r * 0.75 + bob);
+  }
+  ctx.stroke();
+  // pumpkin head: ribbed orange body
+  const hx = r * 0.05;
+  const hy = -r * 0.62 + bob;
+  for (const [dx, rx, c] of [[-r * 0.32, r * 0.38, '#e8762c'], [r * 0.32, r * 0.38, '#e8762c'], [0, r * 0.42, '#ff8f3a']] as [number, number, string][]) {
+    ellipse(ctx, hx + dx, hy, rx, r * 0.5, c);
+  }
+  ctx.strokeStyle = 'rgba(160,70,20,0.5)';
+  ctx.lineWidth = r * 0.04;
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, r * 0.2, r * 0.48, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  // stem and leaf
+  round(ctx, hx - r * 0.06, hy - r * 0.64, r * 0.12, r * 0.2, r * 0.04, '#4f6b3a');
+  ctx.fillStyle = '#6fae55';
+  ctx.beginPath();
+  ctx.ellipse(hx + r * 0.16, hy - r * 0.56, r * 0.14, r * 0.07, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  // carved face glowing from inside
+  ctx.fillStyle = '#ffd34d';
+  ctx.shadowColor = '#ffb020';
+  ctx.shadowBlur = r * 0.3;
+  for (const ex of [-r * 0.14, r * 0.26]) {
+    ctx.beginPath();
+    ctx.moveTo(hx + ex - r * 0.12, hy - r * 0.04);
+    ctx.lineTo(hx + ex + r * 0.12, hy - r * 0.04);
+    ctx.lineTo(hx + ex + (ex < 0 ? r * 0.06 : -r * 0.06), hy - r * 0.22);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.moveTo(hx - r * 0.24, hy + r * 0.12);
+  for (let i = 0; i <= 6; i++) {
+    const x = hx - r * 0.24 + i * r * 0.1;
+    ctx.lineTo(x, hy + r * (i % 2 ? 0.2 : 0.12));
+  }
+  ctx.lineTo(hx + r * 0.36, hy + r * 0.12);
+  ctx.quadraticCurveTo(hx + r * 0.06, hy + r * 0.42, hx - r * 0.24, hy + r * 0.12);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  // front arm with a stitched glove
+  round(ctx, r * 0.15, r * 0.08 + bob + (f ? r * 0.06 : 0), r * 0.8, r * 0.26, r * 0.13, '#6b4a8f');
+  circle(ctx, r * 0.98, r * 0.21 + bob + (f ? r * 0.06 : 0), r * 0.17, '#c9a26b');
+}
+
+/** Necromancer: a hooded robe, glowing green eyes and a skull staff */
+export function drawNecro(ctx: Ctx, r: number, f: number): void {
+  shadow(ctx, r, 0.75);
+  const bob = f ? -r * 0.06 : 0;
+  // staff behind the arm, with a skull and green flame
+  ctx.strokeStyle = '#5a3d2b';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = r * 0.12;
+  ctx.beginPath();
+  ctx.moveTo(r * 0.75, r * 0.95);
+  ctx.lineTo(r * 0.85, -r * 1.05 + bob);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(120,255,160,0.35)';
+  ctx.beginPath();
+  ctx.arc(r * 0.86, -r * 1.3 + bob, r * (f ? 0.42 : 0.36), 0, Math.PI * 2);
+  ctx.fill();
+  circle(ctx, r * 0.86, -r * 1.22 + bob, r * 0.22, '#f1ecdf');
+  round(ctx, r * 0.76, -r * 1.08 + bob, r * 0.2, r * 0.12, r * 0.03, '#f1ecdf');
+  circle(ctx, r * 0.8, -r * 1.24 + bob, r * 0.06, '#1b1530');
+  circle(ctx, r * 0.93, -r * 1.24 + bob, r * 0.06, '#1b1530');
+  // robe flaring to the ground
+  ctx.fillStyle = '#3d2a63';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.35, -r * 0.55 + bob);
+  ctx.lineTo(r * 0.4, -r * 0.55 + bob);
+  ctx.quadraticCurveTo(r * 0.75, r * 0.3, r * 0.75, r * 0.95);
+  for (let i = 0; i < 4; i++) {
+    const x0 = r * 0.75 - i * r * 0.38;
+    ctx.lineTo(x0 - r * 0.19, r * (f ? 0.85 : 0.8));
+    ctx.lineTo(x0 - r * 0.38, r * 0.95);
+  }
+  ctx.quadraticCurveTo(-r * 0.75, r * 0.3, -r * 0.35, -r * 0.55 + bob);
+  ctx.fill();
+  ctx.fillStyle = '#4c3679';
+  ctx.beginPath();
+  ctx.moveTo(r * 0.0, -r * 0.4 + bob);
+  ctx.lineTo(r * 0.14, r * 0.9);
+  ctx.lineTo(-r * 0.12, r * 0.9);
+  ctx.closePath();
+  ctx.fill();
+  // rope belt with a little skull
+  ctx.fillStyle = '#8a6a3a';
+  ctx.fillRect(-r * 0.5, r * 0.05 + bob, r * 1.05, r * 0.09);
+  circle(ctx, -r * 0.2, r * 0.2 + bob, r * 0.09, '#f1ecdf');
+  // hood
+  ctx.fillStyle = '#4c3679';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.5, -r * 0.45 + bob);
+  ctx.quadraticCurveTo(-r * 0.55, -r * 1.25 + bob, r * 0.05, -r * 1.35 + bob);
+  ctx.quadraticCurveTo(r * 0.6, -r * 1.2 + bob, r * 0.55, -r * 0.45 + bob);
+  ctx.closePath();
+  ctx.fill();
+  ellipse(ctx, r * 0.1, -r * 0.82 + bob, r * 0.33, r * 0.3, '#160f24');
+  // glowing eyes
+  ctx.shadowColor = '#7dff9e';
+  ctx.shadowBlur = r * 0.35;
+  circle(ctx, r * 0.0, -r * 0.84 + bob, r * 0.07, '#9dffb6');
+  circle(ctx, r * 0.22, -r * 0.84 + bob, r * 0.07, '#9dffb6');
+  ctx.shadowBlur = 0;
+  // bony hand on the staff
+  circle(ctx, r * 0.8, -r * 0.15 + bob, r * 0.13, '#f1ecdf');
+  round(ctx, r * 0.3, -r * 0.25 + bob, r * 0.5, r * 0.2, r * 0.1, '#3d2a63');
+}
+
 export function drawKind(ctx: Ctx, kind: EnemyKind, f: number, r: number): void {
   switch (kind) {
+    case 'pumpkin':
+      drawPumpkin(ctx, r, f);
+      break;
+    case 'necro':
+      drawNecro(ctx, r, f);
+      break;
     case 'banshee':
       drawBanshee(ctx, r, f);
       break;

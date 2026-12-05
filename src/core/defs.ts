@@ -10,7 +10,7 @@ export const BASE_MAGNET = 55;
 export const MAX_ENEMIES = 320;
 export const MAX_LEVEL = 5;
 
-export type EnemyKind = 'zombie' | 'bat' | 'slime' | 'minislime' | 'ghost' | 'mummy' | 'brute' | 'bigslime' | 'king' | 'werewolf' | 'banshee';
+export type EnemyKind = 'zombie' | 'bat' | 'slime' | 'minislime' | 'ghost' | 'mummy' | 'brute' | 'bigslime' | 'king' | 'werewolf' | 'banshee' | 'pumpkin' | 'necro';
 
 export interface EnemyDef {
   name: string;
@@ -41,6 +41,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   brute: { name: 'Brute', r: 20, hp: 110, speed: 34, dmg: 15, xp: 8, mass: 4 },
   bigslime: { name: 'Big Slime', r: 30, hp: 420, speed: 30, dmg: 12, xp: 30, mass: 10, splits: { kind: 'slime', count: 6 }, boss: true },
   werewolf: { name: 'Werewolf', r: 28, hp: 2200, speed: 46, dmg: 8, xp: 60, mass: 18, boss: true },
+  pumpkin: { name: 'Pumpkin Brute', r: 24, hp: 520, speed: 40, dmg: 10, xp: 40, mass: 16, boss: true },
+  necro: { name: 'Necromancer', r: 20, hp: 1000, speed: 42, dmg: 8, xp: 60, mass: 12, boss: true },
   banshee: { name: 'Banshee', r: 26, hp: 2400, speed: 40, dmg: 14, xp: 120, mass: 20, boss: true, fly: true, phase: true },
   king: { name: 'Zombie King', r: 34, hp: 2600, speed: 36, dmg: 20, xp: 100, mass: 25, boss: true },
 };
@@ -183,6 +185,52 @@ export const POUNCE = {
   angrySpeed: 1.3,
   /** a landing that hits you also throws you back */
   push: 380,
+  height: 60,
+};
+
+/** Zombie King: jumps and slams down where you stood (same moves as the werewolf, bigger) */
+export const SLAM = {
+  every: 4.5,
+  everyAngry: 3,
+  range: 240,
+  crouch: 0.85,
+  crouchAngry: 0.65,
+  leap: 0.6,
+  rest: 0.7,
+  radius: 74,
+  dmg: 26,
+  angryAt: 0.4,
+  angrySpeed: 1.2,
+  push: 460,
+  height: 90,
+};
+
+/** Pumpkin Brute: aims (red line), charges in a straight line, then is dizzy for a moment */
+export const CHARGE = {
+  every: 3.6,
+  everyAngry: 2.4,
+  range: 320,
+  aim: 0.8,
+  aimAngry: 0.6,
+  length: 320,
+  speed: 460,
+  dizzy: 0.8,
+  dmg: 18,
+  push: 420,
+  angryAt: 0.5,
+};
+
+/** Necromancer: keeps its distance and raises zombies from the graves around you */
+export const SUMMON = {
+  every: 5.5,
+  everyAngry: 3.8,
+  cast: 0.9,
+  count: 6,
+  countAngry: 9,
+  /** prefers to stay this far from you */
+  near: 150,
+  far: 240,
+  angryAt: 0.5,
 };
 
 /** banshee: fades out, reappears next to you, then screams a ring that hurts and pushes */
@@ -209,7 +257,7 @@ export const MIX: [number, Partial<Record<EnemyKind, number>>][] = [
   [30, { zombie: 5, slime: 3, bat: 3 }],
   [75, { zombie: 4, slime: 2, bat: 3, ghost: 3 }],
   [130, { zombie: 3, slime: 2, bat: 3, ghost: 3, mummy: 3 }],
-  [190, { zombie: 3, slime: 1, bat: 2, ghost: 3, mummy: 4, brute: 1 }],
+  [165, { zombie: 3, slime: 1, bat: 2, ghost: 3, mummy: 4, brute: 1 }],
   [240, { zombie: 2, bat: 2, ghost: 3, mummy: 4, brute: 2 }],
 ];
 
@@ -226,10 +274,12 @@ export function hpScale(t: number): number {
 /** one-off moments: [second, what happens] */
 export type Script = { t: number; kind: 'ring'; enemy: EnemyKind; count: number } | { t: number; kind: 'boss'; enemy: EnemyKind };
 export const SCRIPT: Script[] = [
-  { t: 60, kind: 'ring', enemy: 'bat', count: 22 },
-  { t: 120, kind: 'boss', enemy: 'bigslime' },
-  { t: 150, kind: 'ring', enemy: 'zombie', count: 32 },
-  { t: 200, kind: 'boss', enemy: 'werewolf' },
+  { t: 50, kind: 'ring', enemy: 'bat', count: 22 },
+  { t: 60, kind: 'boss', enemy: 'pumpkin' },
+  { t: 120, kind: 'boss', enemy: 'necro' },
+  { t: 150, kind: 'boss', enemy: 'bigslime' },
+  { t: 160, kind: 'ring', enemy: 'zombie', count: 32 },
+  { t: 180, kind: 'boss', enemy: 'werewolf' },
   { t: 210, kind: 'ring', enemy: 'ghost', count: 26 },
   { t: 240, kind: 'boss', enemy: 'king' },
   { t: 270, kind: 'ring', enemy: 'mummy', count: 34 },

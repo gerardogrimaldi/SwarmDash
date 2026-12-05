@@ -32,6 +32,17 @@ function steer(g: Game): [number, number] {
         ay += (dy / d) * 6;
       }
     }
+    if (e.mode === 'aim' && e.ang !== undefined) {
+      // step sideways out of the charge lane
+      const px = -Math.sin(e.ang);
+      const py = Math.cos(e.ang);
+      const side = (h.x - e.x) * px + (h.y - e.y) * py >= 0 ? 1 : -1;
+      const along = (h.x - e.x) * Math.cos(e.ang) + (h.y - e.y) * Math.sin(e.ang);
+      if (along > 0 && along < 340) {
+        ax += px * side * 6;
+        ay += py * side * 6;
+      }
+    }
     if (e.mode === 'appear' || e.mode === 'wind' || e.mode === 'scream') {
       const dx = h.x - e.x;
       const dy = h.y - e.y;

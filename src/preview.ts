@@ -2,7 +2,7 @@
 import { ENEMIES } from './core/defs.ts';
 import type { EnemyKind } from './core/defs.ts';
 import { HERO_R } from './core/defs.ts';
-import { WOLF_LOOKS, drawBanshee, drawHero, drawKind, drawWerewolf } from './render/sprites.ts';
+import { WOLF_LOOKS, drawBanshee, drawHero, drawKind, drawNecro, drawPumpkin, drawWerewolf } from './render/sprites.ts';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -14,7 +14,7 @@ canvas.height = H * dpr;
 canvas.style.width = `${W}px`;
 canvas.style.height = `${H}px`;
 
-const LINEUP: (EnemyKind | 'hero')[] = ['hero', 'zombie', 'bat', 'slime', 'ghost', 'mummy', 'brute', 'bigslime', 'werewolf', 'king', 'banshee'];
+const LINEUP: (EnemyKind | 'hero')[] = ['hero', 'zombie', 'bat', 'slime', 'ghost', 'mummy', 'brute', 'pumpkin', 'necro', 'bigslime', 'werewolf', 'king', 'banshee'];
 
 function label(text: string, x: number, y: number, size = 16, color = '#eef0ff'): void {
   ctx.fillStyle = color;
@@ -31,18 +31,20 @@ function frame(t: number): void {
 
   label('New bosses', W / 2, 40, 26);
   const cards: [string, (c: CanvasRenderingContext2D) => void][] = [
-    ['Werewolf · 3:20', (c) => drawWerewolf(c, 28, f, WOLF_LOOKS.midnight)],
-    ['Banshee · 4:40', (c) => drawBanshee(c, 26, f)],
+    ['1:00 Pumpkin Brute', (c) => drawPumpkin(c, 24, f)],
+    ['2:00 Necromancer', (c) => drawNecro(c, 20, f)],
+    ['3:00 Werewolf', (c) => drawWerewolf(c, 28, f, WOLF_LOOKS.midnight)],
+    ['4:40 Banshee', (c) => drawBanshee(c, 26, f)],
   ];
   cards.forEach(([name, draw], i) => {
-    const x = W / 2 - 190 + i * 380;
+    const x = 140 + i * 274;
     ctx.fillStyle = '#2d335e';
     ctx.beginPath();
-    ctx.roundRect(x - 165, 66, 330, 370, 24);
+    ctx.roundRect(x - 130, 66, 260, 370, 24);
     ctx.fill();
     ctx.save();
-    ctx.translate(x - 10, 275);
-    ctx.scale(3.3, 3.3);
+    ctx.translate(x - 10, 290);
+    ctx.scale(2.7, 2.7);
     draw(ctx);
     ctx.restore();
     label(name, x, 420, 18);
@@ -53,15 +55,15 @@ function frame(t: number): void {
   const y = 700;
   for (const k of LINEUP) {
     const r = k === 'hero' ? HERO_R : ENEMIES[k].r;
-    const w = Math.max(r * 2.6 * 1.75, 50);
+    const w = Math.max(r * 2.6 * 1.45, 44);
     const cx = x + w / 2;
     ctx.save();
     ctx.translate(cx, y);
-    ctx.scale(1.75, 1.75);
+    ctx.scale(1.45, 1.45);
     if (k === 'hero') drawHero(ctx, r, t / 1000, true, false);
     else drawKind(ctx, k, f, r);
     ctx.restore();
-    label(k === 'hero' ? 'You' : ENEMIES[k].name, cx, y + r * 1.75 + 34, 13, '#b7bbe6');
+    label(k === 'hero' ? 'You' : ENEMIES[k].name, cx, y + r * 1.45 + 32, 12, '#b7bbe6');
     x += w + 8;
   }
   requestAnimationFrame(frame);

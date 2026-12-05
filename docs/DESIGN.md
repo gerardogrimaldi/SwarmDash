@@ -37,19 +37,23 @@ Passives: Might (+damage), Haste (fire rate), Swift Boots (speed), Magnet, Vigor
 Regrowth (healing over time).
 
 ## Timeline (src/core/defs.ts → MIX, SCRIPT)
-0:00 zombies + slimes · 0:30 bats · 1:00 bat circle · 1:15 ghosts · 2:00 Big Slime ·
-2:10 mummies · 2:30 zombie circle · 3:10 brutes · 3:20 **Werewolf** · 3:30 ghost circle ·
-4:00 Zombie King · 4:30 mummy circle · 4:40 **Banshee** · 5:00 win.
-Spawn rate grows from 1.6/s, monster health grows over time.
+At least one boss every minute; bosses stay until you kill them, so they can stack up.
+0:00 zombies + slimes · 0:30 bats · 0:50 bat circle · **1:00 Pumpkin Brute** · 1:15 ghosts ·
+**2:00 Necromancer** · 2:10 mummies · **2:30 Big Slime** · 2:40 zombie circle · 2:45 brutes ·
+**3:00 Werewolf** · 3:30 ghost circle · **4:00 Zombie King** · 4:30 mummy circle ·
+**4:40 Banshee** · 5:00 win. Spawn rate grows from 1.6/s, monster health grows over time.
 
 ## Bosses
 | Boss | Special move |
 |---|---|
+| Pumpkin Brute | a red lane warns, then it charges in a straight line; dizzy (stars) afterwards |
+| Necromancer | keeps its distance; casts (green circle) and raises zombies from the graves near you |
 | Big Slime | splits into 6 slimes |
-| Werewolf (midnight fur, glowing eyes, red shorts) | crouches, a red circle marks where it lands, then pounces; a hit throws you back. Below half health it gets furious: faster, pounces more often |
-| Zombie King | big, tough, walks through scenery |
-| Banshee | fades out, reappears next to you, a red zone warns, then a scream ring sweeps outward and throws you back. Furious below half health: screams more often |
+| Werewolf (midnight fur, glowing eyes, red shorts) | crouches, a red circle marks where it lands, then pounces; a hit throws you back |
+| Zombie King | same jump-and-slam idea, bigger circle, harder hit |
+| Banshee | fades out, reappears next to you, a red zone warns, then a scream ring sweeps outward |
 
+All bosses get furious below about half health (faster, attack more often).
 Every boss drops a heart, a magnet and a **chest** (a free level-up). A boss health bar shows at the bottom.
 Model sheet: open `/preview.html` on the dev server.
 
