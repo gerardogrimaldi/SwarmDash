@@ -10,13 +10,14 @@ const BEST_KEY = 'swarmdash.best';
 const app = document.getElementById('app')!;
 app.innerHTML = `
   <canvas id="view"></canvas>
+  <div id="stick" class="stick" aria-hidden="true"><i></i></div>
   <button id="pause" class="pause" aria-label="Pause">II</button>
   <div id="menu" class="overlay show">
     <div class="panel">
       <h1 class="title">Swarm<span>Dash</span></h1>
       <p class="sub">Monsters are coming. Survive 5 minutes!</p>
       <ul class="how">
-        <li>👆 Touch and hold: your hero runs toward your finger</li>
+        <li>👆 Put your thumb anywhere and slide: a stick appears and steers your hero</li>
         <li>✨ Weapons fire by themselves</li>
         <li>💎 Grab gems to level up and pick new powers</li>
       </ul>
@@ -72,23 +73,53 @@ function resize(): void {
 window.addEventListener('resize', resize);
 resize();
 
-// ---- input: the hero runs toward the finger (or mouse); keys work too ----
+// ---- input ----
+// Touch: a floating thumbstick appears wherever you put your thumb; slide to steer.
+// Mouse: the hero runs toward the cursor while the button is held. Keys (WASD/arrows) work too.
 
-const pointer = { down: false, x: 0, y: 0, id: -1 };
+const STICK_R = 60; // how far the knob can travel (px)
+const pointer = { down: false, x: 0, y: 0, ox: 0, oy: 0, id: -1, touch: false };
+const stickEl = document.getElementById('stick')!;
+const knobEl = stickEl.firstElementChild as HTMLElement;
+
+function drawStick(): void {
+  stickEl.classList.toggle('on', pointer.down && pointer.touch);
+  stickEl.style.transform = `translate(${pointer.ox}px, ${pointer.oy}px)`;
+  knobEl.style.transform = `translate(${pointer.x - pointer.ox}px, ${pointer.y - pointer.oy}px)`;
+}
+
+function releaseStick(): void {
+  pointer.down = false;
+  drawStick();
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   pointer.down = true;
   pointer.id = e.pointerId;
-  pointer.x = e.clientX;
-  pointer.y = e.clientY;
+  pointer.touch = e.pointerType !== 'mouse';
+  pointer.x = pointer.ox = e.clientX;
+  pointer.y = pointer.oy = e.clientY;
   canvas.setPointerCapture(e.pointerId);
+  drawStick();
 });
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerId !== pointer.id) return;
   pointer.x = e.clientX;
   pointer.y = e.clientY;
+  if (pointer.touch) {
+    // drag past the edge and the whole stick follows your thumb
+    const dx = pointer.x - pointer.ox;
+    const dy = pointer.y - pointer.oy;
+    const d = Math.hypot(dx, dy);
+    if (d > STICK_R) {
+      pointer.ox = pointer.x - (dx / d) * STICK_R;
+      pointer.oy = pointer.y - (dy / d) * STICK_R;
+    }
+  }
+  drawStick();
 });
 const release = (e: PointerEvent) => {
-  if (e.pointerId === pointer.id) pointer.down = false;
+  if (e.pointerId === pointer.id) releaseStick();
 };
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
@@ -102,8 +133,17 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
 function moveInput(): [number, number] {
+  if (pointer.down && pointer.touch) {
+    // thumbstick: direction from the stick's center, speed from how far you push
+    const dx = pointer.x - pointer.ox;
+    const dy = pointer.y - pointer.oy;
+    const d = Math.hypot(dx, dy);
+    if (d < 6) return [0, 0];
+    const s = Math.min(1, (d - 6) / (STICK_R * 0.7));
+    return [(dx / d) * s, (dy / d) * s];
+  }
   if (pointer.down) {
-    // the hero is always in the middle of the screen
+    // mouse: run toward the cursor (the hero is always in the middle of the screen)
     const dx = pointer.x - cw / 2;
     const dy = pointer.y - ch / 2;
     const d = Math.hypot(dx, dy);
@@ -160,7 +200,7 @@ function startRun(): void {
   }
   resize();
   if (testBoss && testBoss in ENEMIES) game.summon(testBoss as EnemyKind);
-  pointer.down = false;
+  releaseStick();
   mode = 'play';
   show(null);
 }
@@ -181,7 +221,7 @@ function cardHtml(c: Choice): string {
 
 function showLevelUp(): void {
   mode = 'levelup';
-  pointer.down = false;
+  releaseStick();
   const box = $('cards');
   box.innerHTML = '';
   const shownAt = performance.now();

@@ -107,3 +107,15 @@ h2 { font-size: 30px; }
 .stats b { font-size: 24px; }
 .stats span { font-size: 13px; color: #b7bbe6; }
 .stats .weapons { grid-column: 1 / -1; font-size: 20px; margin-top: 6px; }
+
+/* floating thumbstick (touch screens) */
+.stick {
+  position: fixed; left: 0; top: 0; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.35); background: rgba(15, 12, 40, 0.25); pointer-events: none;
+  opacity: 0; transition: opacity 0.12s; z-index: 2;
+}
+.stick.on { opacity: 1; }
+.stick i {
+  position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
