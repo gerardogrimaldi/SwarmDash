@@ -2,6 +2,7 @@
 // Run: npm run sim
 import { Game } from '../src/core/game.ts';
 import { RUN_TIME } from '../src/core/defs.ts';
+import { pushOut } from '../src/core/scenery.ts';
 
 const DT = 1 / 60;
 const RUNS = 12;
@@ -36,7 +37,16 @@ function steer(g: Game): [number, number] {
     ay += Math.sin(g.time * 0.4) * 0.3;
   }
   const m = Math.hypot(ax, ay);
-  return m > 0.05 ? [ax / m, ay / m] : [0, 0];
+  if (m <= 0.05) return [0, 0];
+  // like a person would: if scenery blocks the way, turn a little until it's clear
+  const base = Math.atan2(ay, ax);
+  for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3]) {
+    const a = base + turn;
+    const probe = { x: h.x + Math.cos(a) * 26, y: h.y + Math.sin(a) * 26 };
+    pushOut(probe, h.r);
+    if (Math.hypot(probe.x - h.x, probe.y - h.y) > 20) return [Math.cos(a), Math.sin(a)];
+  }
+  return [ax / m, ay / m];
 }
 
 function pick(g: Game): number {

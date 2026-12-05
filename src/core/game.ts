@@ -1,4 +1,5 @@
 import { mulberry32 } from './rng.ts';
+import { pushOut } from './scenery.ts';
 import {
   SLASH, BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
   PASSIVES, PULSE, RUN_TIME, SCRIPT, WEAPONS, ZAP, hpScale, spawnRate, xpNeed,
@@ -174,6 +175,7 @@ export class Game {
     }
     h.x += mx * this.speed * dt;
     h.y += my * this.speed * dt;
+    pushOut(h, h.r);
     h.moving = m > 0.05;
     if (Math.abs(mx) > 0.05) h.face = mx > 0 ? 1 : -1;
     if (h.moving) {
@@ -188,6 +190,11 @@ export class Game {
     this.moveEnemies(dt);
     this.buildGrid();
     this.separate();
+    // walkers can't go through scenery; fliers and the big bosses ignore it
+    for (const e of this.enemies) {
+      const d = ENEMIES[e.kind];
+      if (!d.fly && !d.boss) pushOut(e, e.r);
+    }
     this.fireWeapons(dt);
     this.moveBullets(dt);
     this.moveBombs(dt);

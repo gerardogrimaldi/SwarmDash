@@ -16,6 +16,13 @@
 - Each level-up pauses the game and offers 3 cards: a new weapon, a weapon level, or a passive.
   Max level 5 for everything.
 
+## Graveyard scenery (src/core/scenery.ts)
+- The world is built from 360-unit chunks: fenced plots (gate at the bottom, graves, sometimes a
+  mausoleum), lone mausoleums between trees, or open ground with trees, coffins and graves.
+- Everything is solid at its base: the hero and walking monsters slide around trees, graves,
+  coffins, fences and mausoleum fronts. Bats and ghosts fly over; the two big bosses smash through.
+- Tall things fade when the hero is behind them.
+
 ## Weapons
 | Weapon | What it does |
 |---|---|

@@ -26,19 +26,21 @@ export interface EnemyDef {
   splits?: { kind: EnemyKind; count: number };
   /** walks through other monsters */
   phase?: boolean;
+  /** flies over scenery (fences, graves, trees) */
+  fly?: boolean;
   boss?: boolean;
 }
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   zombie: { name: 'Zombie', r: 12, hp: 11, speed: 38, dmg: 6, xp: 1, mass: 1 },
-  bat: { name: 'Bat', r: 9, hp: 6, speed: 82, dmg: 4, xp: 1, mass: 0.6 },
+  bat: { name: 'Bat', r: 9, hp: 6, speed: 82, dmg: 4, xp: 1, mass: 0.6, fly: true },
   slime: { name: 'Slime', r: 11, hp: 12, speed: 46, dmg: 5, xp: 1, mass: 1, splits: { kind: 'minislime', count: 2 } },
   minislime: { name: 'Slimelet', r: 7, hp: 5, speed: 62, dmg: 3, xp: 1, mass: 0.5 },
-  ghost: { name: 'Ghost', r: 11, hp: 16, speed: 58, dmg: 7, xp: 2, mass: 0.8, phase: true },
+  ghost: { name: 'Ghost', r: 11, hp: 16, speed: 58, dmg: 7, xp: 2, mass: 0.8, phase: true, fly: true },
   mummy: { name: 'Mummy', r: 12, hp: 30, speed: 52, dmg: 9, xp: 3, mass: 1.4 },
   brute: { name: 'Brute', r: 20, hp: 110, speed: 34, dmg: 15, xp: 8, mass: 4 },
   bigslime: { name: 'Big Slime', r: 30, hp: 420, speed: 30, dmg: 12, xp: 30, mass: 10, splits: { kind: 'slime', count: 6 }, boss: true },
-  king: { name: 'Zombie King', r: 34, hp: 2600, speed: 44, dmg: 20, xp: 100, mass: 25, boss: true },
+  king: { name: 'Zombie King', r: 34, hp: 2600, speed: 36, dmg: 20, xp: 100, mass: 25, boss: true },
 };
 
 export type WeaponId = 'slash' | 'bolt' | 'blades' | 'pulse' | 'zap' | 'bomb';
@@ -178,7 +180,7 @@ export function spawnRate(t: number): number {
 
 /** monster health grows over the run */
 export function hpScale(t: number): number {
-  return 1 + t / 75;
+  return 1 + t / 85;
 }
 
 /** one-off moments: [second, what happens] */
