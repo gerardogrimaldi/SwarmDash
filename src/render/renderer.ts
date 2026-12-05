@@ -1,6 +1,8 @@
 import { BLADES, ENEMIES, RUN_TIME, WEAPONS } from '../core/defs.ts';
 import type { Game, GameEvent } from '../core/game.ts';
 import { Sprites, drawHero } from './sprites.ts';
+import { baseY, cover, decoIn, drawDeco, hash, isFlat } from './decor.ts';
+import type { Enemy } from '../core/game.ts';
 
 /** the short side of the screen shows this many world units */
 export const VIEW_SHORT = 420;
@@ -19,12 +21,6 @@ const KILL_COLORS: Record<string, string> = {
   zombie: '#8fd16a', brute: '#6fae55', king: '#a98ce0', bat: '#8a68d6', slime: '#4cc3ff',
   minislime: '#4cc3ff', bigslime: '#ff7eb6', ghost: '#f0f4ff', mummy: '#efe4c8',
 };
-
-function hash(x: number, y: number): number {
-  let h = (x * 374761393 + y * 668265263) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 export class Renderer {
   readonly sprites = new Sprites();
@@ -131,6 +127,9 @@ export class Renderer {
     ctx.setTransform(k, 0, 0, k, -camX * k, -camY * k);
 
     this.drawGround(ctx, camX, camY, vw, vh);
+    // scenery: tall things reach up to ~110 units above their base, so look a bit below the screen
+    const decos = decoIn(camX - 60, camY - 20, camX + vw + 60, camY + vh + 120);
+    for (const d of decos) if (isFlat(d)) drawDeco(ctx, d);
 
     // pickups under everything
     for (const p of g.pickups) {
@@ -161,15 +160,30 @@ export class Renderer {
       ctx.fill();
     }
 
-    // monsters and hero, back to front
+    // monsters, hero and standing scenery, back to front
     const margin = 60;
-    const list = g.enemies.filter((e) => Math.abs(e.x - h.x) < vw / 2 + margin && Math.abs(e.y - h.y) < vh / 2 + margin);
-    list.sort((a, b) => a.y - b.y);
-    let heroDrawn = false;
-    for (const e of list) {
-      if (!heroDrawn && e.y > h.y) {
+    type Item = { y: number; e?: Enemy; d?: (typeof decos)[number] };
+    const items: Item[] = [];
+    for (const e of g.enemies) {
+      if (Math.abs(e.x - h.x) < vw / 2 + margin && Math.abs(e.y - h.y) < vh / 2 + margin) items.push({ y: e.y, e });
+    }
+    for (const d of decos) if (!isFlat(d)) items.push({ y: baseY(d), d });
+    items.push({ y: h.y });
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) {
+      if (it.d) {
+        // see-through when the hero is behind it, so you never lose track of yourself
+        const c = cover(it.d);
+        const behind = c && Math.abs(h.x - it.d.x) < c[0] + 6 && h.y < it.d.y && h.y > it.d.y - c[1] - 6;
+        if (behind) ctx.globalAlpha = 0.4;
+        drawDeco(ctx, it.d);
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      const e = it.e;
+      if (!e) {
         this.drawHeroAt(ctx, g, now);
-        heroDrawn = true;
+        continue;
       }
       const frame = Math.floor(now * (e.kind === 'bat' ? 8 : 4) + e.seed) % 2;
       const { img, half } = this.sprites.get(e.kind, frame, e.flash > 0);
@@ -181,7 +195,6 @@ export class Renderer {
       ctx.restore();
       if (ENEMIES[e.kind].boss) this.bar(ctx, e.x, e.y + e.r + 8, e.r * 1.6, e.hp / e.maxHp, '#ff5d7a');
     }
-    if (!heroDrawn) this.drawHeroAt(ctx, g, now);
 
     // blades
     const bl = g.weaponLevel('blades');
@@ -442,21 +455,6 @@ export class Renderer {
           ctx.moveTo(gx + 4, gy);
           ctx.lineTo(gx + 6, gy - 6);
           ctx.stroke();
-        } else if (r < 0.31) {
-          // little gravestone
-          const gx = x + 20 + hash(tx + 3, ty) * 24;
-          const gy = y + 20 + hash(tx, ty + 3) * 24;
-          ctx.fillStyle = 'rgba(10,8,30,0.25)';
-          ctx.beginPath();
-          ctx.ellipse(gx, gy + 2, 11, 4, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#4f5689';
-          ctx.beginPath();
-          ctx.roundRect(gx - 8, gy - 18, 16, 20, [8, 8, 2, 2]);
-          ctx.fill();
-          ctx.fillStyle = '#3d4373';
-          ctx.fillRect(gx - 1.5, gy - 14, 3, 10);
-          ctx.fillRect(gx - 4.5, gy - 11, 9, 3);
         } else if (r < 0.36) {
           // pebbles
           ctx.fillStyle = '#39406f';
