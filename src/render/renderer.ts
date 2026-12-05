@@ -1,4 +1,4 @@
-import { BLADES, ENEMIES, RUN_TIME, WEAPONS } from '../core/defs.ts';
+import { BLADES, ENEMIES, POUNCE, RUN_TIME, WAIL, WEAPONS } from '../core/defs.ts';
 import type { Game, GameEvent } from '../core/game.ts';
 import { Sprites, drawHero } from './sprites.ts';
 import { baseY, cover, decoIn, drawDeco, hash, isFlat } from './decor.ts';
@@ -12,6 +12,7 @@ interface Num { x: number; y: number; v: number; t: number }
 interface Part { x: number; y: number; vx: number; vy: number; t: number; life: number; color: string; r: number }
 interface Ring { x: number; y: number; r: number; t: number; kind: 'pulse' | 'boom' }
 interface Zap { pts: { x: number; y: number }[]; t: number }
+interface Warn { x: number; y: number; r: number; t: number; dur: number }
 interface Slash { a: number; r: number; arc: number; t: number; dir: number }
 
 const SLASH_TIME = 0.22;
@@ -19,7 +20,7 @@ const BOLT_SPARKS = ['#ffd34d', '#ff8af0', '#c9a2ff', '#ffffff'];
 
 const KILL_COLORS: Record<string, string> = {
   zombie: '#8fd16a', brute: '#6fae55', king: '#a98ce0', bat: '#8a68d6', slime: '#4cc3ff',
-  minislime: '#4cc3ff', bigslime: '#ff7eb6', ghost: '#f0f4ff', mummy: '#efe4c8',
+  minislime: '#4cc3ff', bigslime: '#ff7eb6', ghost: '#f0f4ff', mummy: '#efe4c8', werewolf: '#8a7fc0',
 };
 
 export class Renderer {
@@ -29,6 +30,9 @@ export class Renderer {
   private rings: Ring[] = [];
   private zaps: Zap[] = [];
   private slashes: Slash[] = [];
+  private warns: Warn[] = [];
+  private screams: Warn[] = [];
+  private bannerColor = '#ff5d7a';
   private swing = 1;
   private shake = 0;
   private hurtGlow = 0;
@@ -84,8 +88,36 @@ export class Renderer {
           this.hurtGlow = 1;
           break;
         case 'boss':
-          this.bossName = ENEMIES[e.kind].name;
+          this.bossName = `${ENEMIES[e.kind].name} is coming!`;
+          this.bannerColor = '#ff5d7a';
           this.bossAt = now;
+          break;
+        case 'angry':
+          this.bossName = `${ENEMIES[e.kind].name} is furious!`;
+          this.bannerColor = '#ffb347';
+          this.bossAt = now;
+          this.shake = Math.max(this.shake, 0.3);
+          for (let i = 0; i < 24 && this.parts.length < 400; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const sp = 60 + Math.random() * 140;
+            this.parts.push({ x: e.x, y: e.y - 20, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: 0.6, color: '#ff4d6a', r: 2.5 });
+          }
+          break;
+        case 'warn':
+          this.warns.push({ x: e.x, y: e.y, r: e.r, t: 0, dur: e.dur });
+          break;
+        case 'scream':
+          this.screams.push({ x: e.x, y: e.y, r: e.r, t: 0, dur: e.dur });
+          this.shake = Math.max(this.shake, 0.25);
+          break;
+        case 'land':
+          this.shake = Math.max(this.shake, 0.35);
+          this.rings.push({ x: e.x, y: e.y, r: e.r, t: 0, kind: 'pulse' });
+          for (let i = 0; i < 22 && this.parts.length < 400; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const sp = 60 + Math.random() * 120;
+            this.parts.push({ x: e.x + Math.cos(a) * 20, y: e.y + Math.sin(a) * 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5 - 40, t: 0, life: 0.5, color: '#7a7fb0', r: 3 + Math.random() * 3 });
+          }
           break;
       }
     }
@@ -104,6 +136,10 @@ export class Renderer {
     this.parts = this.parts.filter((p) => p.t < p.life);
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter((r) => r.t < 0.35);
+    for (const w of this.warns) w.t += dt;
+    this.warns = this.warns.filter((w) => w.t < w.dur);
+    for (const w of this.screams) w.t += dt;
+    this.screams = this.screams.filter((w) => w.t < w.dur);
     for (const sl of this.slashes) sl.t += dt;
     this.slashes = this.slashes.filter((sl) => sl.t < SLASH_TIME);
     for (const z of this.zaps) z.t += dt;
@@ -136,7 +172,26 @@ export class Renderer {
       if (Math.abs(p.x - h.x) > vw / 2 + 20 || Math.abs(p.y - h.y) > vh / 2 + 20) continue;
       if (p.kind === 'gem') this.gem(ctx, p.x, p.y, p.value, now);
       else if (p.kind === 'heart') this.heart(ctx, p.x, p.y, now);
+      else if (p.kind === 'chest') this.chest(ctx, p.x, p.y, now);
       else this.magnetIcon(ctx, p.x, p.y, now);
+    }
+
+    // boss attack warnings: a red zone that fills up until the hit lands
+    for (const w of this.warns) {
+      const u = w.t / w.dur;
+      ctx.fillStyle = 'rgba(255,50,80,0.16)';
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,50,80,${0.18 + 0.2 * u})`;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, w.r * u, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255,90,110,${0.6 + 0.4 * Math.sin(now * 30)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // shockwave rings sit on the ground
@@ -186,14 +241,34 @@ export class Renderer {
         continue;
       }
       const frame = Math.floor(now * (e.kind === 'bat' ? 8 : 4) + e.seed) % 2;
-      const { img, half } = this.sprites.get(e.kind, frame, e.flash > 0);
+      const { img, half } = this.sprites.get(e.kind, frame, e.flash > 0, !!e.angry);
       const face = h.x < e.x ? -1 : 1;
+      // boss poses: crouch before a pounce, arc through the air, fade in and out, tremble before a scream
+      let sqx = 1;
+      let sqy = 1;
+      let lift = 0;
+      let jig = 0;
+      const mt = e.mt ?? 0;
+      if (e.mode === 'crouch') {
+        sqx = 1.14;
+        sqy = 0.8;
+        jig = (Math.random() - 0.5) * 2;
+      } else if (e.mode === 'leap') {
+        lift = Math.sin(Math.PI * Math.min(1, 1 - mt / POUNCE.leap)) * 60;
+      } else if (e.mode === 'vanish') {
+        ctx.globalAlpha = Math.max(0, mt / WAIL.vanish);
+      } else if (e.mode === 'appear') {
+        ctx.globalAlpha = 1 - Math.max(0, mt / WAIL.appear);
+      } else if (e.mode === 'wind') {
+        jig = (Math.random() - 0.5) * 4;
+      }
       ctx.save();
-      ctx.translate(e.x, e.y);
-      if (face < 0) ctx.scale(-1, 1);
+      ctx.translate(e.x + jig, e.y + e.r - lift);
+      ctx.scale(face * sqx, sqy);
+      ctx.translate(0, -e.r);
       ctx.drawImage(img, -half, -half, half * 2, half * 2);
       ctx.restore();
-      if (ENEMIES[e.kind].boss) this.bar(ctx, e.x, e.y + e.r + 8, e.r * 1.6, e.hp / e.maxHp, '#ff5d7a');
+      ctx.globalAlpha = 1;
     }
 
     // blades
@@ -250,6 +325,22 @@ export class Renderer {
       ctx.fill();
     }
 
+    // banshee screams: a ring that sweeps outward
+    for (const w of this.screams) {
+      const u = w.t / w.dur;
+      const rr = w.r * u;
+      ctx.strokeStyle = `rgba(160,240,255,${0.35 * (1 - u)})`;
+      ctx.lineWidth = 24;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, Math.max(1, rr - 8), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(240,255,255,${0.9 * (1 - u * 0.6)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, Math.max(1, rr), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // lightning
     for (const z of this.zaps) {
       const a = 1 - z.t / 0.18;
@@ -304,7 +395,7 @@ export class Renderer {
       ctx.fillStyle = gr;
       ctx.fillRect(0, 0, cw, ch);
     }
-    this.hud(ctx, g, cw, now);
+    this.hud(ctx, g, cw, ch, now);
   }
 
   /** magic bolts: a glowing orb with a spinning star inside and a sparkly trail */
@@ -504,6 +595,29 @@ export class Renderer {
     ctx.fill();
   }
 
+  private chest(ctx: CanvasRenderingContext2D, x: number, y: number, now: number): void {
+    const b = Math.sin(now * 4) * 1.5;
+    // glow so you notice it
+    const g = ctx.createRadialGradient(x, y + b, 2, x, y + b, 24);
+    g.addColorStop(0, 'rgba(255,215,90,0.5)');
+    g.addColorStop(1, 'rgba(255,215,90,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y + b, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#7a4b2e';
+    ctx.beginPath();
+    ctx.roundRect(x - 11, y - 4 + b, 22, 13, 2);
+    ctx.fill();
+    ctx.fillStyle = '#9a6038';
+    ctx.beginPath();
+    ctx.roundRect(x - 11, y - 12 + b, 22, 9, [6, 6, 1, 1]);
+    ctx.fill();
+    ctx.fillStyle = '#ffc93c';
+    ctx.fillRect(x - 11, y - 5 + b, 22, 2.5);
+    ctx.fillRect(x - 2.5, y - 7 + b, 5, 7);
+  }
+
   private magnetIcon(ctx: CanvasRenderingContext2D, x: number, y: number, now: number): void {
     const b = Math.sin(now * 5) * 1.5;
     ctx.lineWidth = 5;
@@ -521,14 +635,14 @@ export class Renderer {
     ctx.stroke();
   }
 
-  private hud(ctx: CanvasRenderingContext2D, g: Game, cw: number, now: number): void {
+  private hud(ctx: CanvasRenderingContext2D, g: Game, cw: number, ch: number, now: number): void {
     const top = 10;
     const pad = 12;
     // xp bar
     const w = cw - pad * 2;
     ctx.fillStyle = 'rgba(15,12,40,0.75)';
     ctx.beginPath();
-    ctx.roundRect(pad, top, w, 14, 7);
+    ctx.roundRect(pad, top, w, 18, 9);
     ctx.fill();
     const u = Math.min(1, g.xp / g.xpNeed);
     const grad = ctx.createLinearGradient(pad, 0, pad + w, 0);
@@ -536,14 +650,14 @@ export class Renderer {
     grad.addColorStop(1, '#b06bff');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.roundRect(pad + 2, top + 2, Math.max(0, (w - 4) * u), 10, 5);
+    ctx.roundRect(pad + 2, top + 2, Math.max(0, (w - 4) * u), 14, 7);
     ctx.fill();
 
     ctx.textBaseline = 'middle';
-    ctx.font = '700 12px Fredoka, system-ui, sans-serif';
+    ctx.font = '700 14px Fredoka, system-ui, sans-serif';
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
-    ctx.fillText(`LV ${g.level}`, pad + 8, top + 7.5);
+    ctx.fillText(`LV ${g.level}`, pad + 9, top + 9.5);
 
     // clock counts down to the end of the run
     const left = Math.max(0, RUN_TIME - g.time);
@@ -554,29 +668,69 @@ export class Renderer {
     ctx.lineWidth = 4;
     ctx.strokeStyle = 'rgba(15,12,40,0.6)';
     const clock = `${mm}:${String(ss).padStart(2, '0')}`;
-    ctx.strokeText(clock, cw / 2, top + 36);
+    ctx.strokeText(clock, cw / 2, top + 40);
     ctx.fillStyle = left < 30 ? '#ffd34d' : '#fff';
-    ctx.fillText(clock, cw / 2, top + 36);
+    ctx.fillText(clock, cw / 2, top + 40);
 
-    ctx.font = '600 14px Fredoka, system-ui, sans-serif';
+    ctx.font = '600 17px Fredoka, system-ui, sans-serif';
     ctx.textAlign = 'right';
-    ctx.strokeText(`💀 ${g.kills}`, cw - pad - 44, top + 36);
+    ctx.strokeText(`💀 ${g.kills}`, cw - pad - 44, top + 40);
     ctx.fillStyle = '#fff';
-    ctx.fillText(`💀 ${g.kills}`, cw - pad - 44, top + 36);
+    ctx.fillText(`💀 ${g.kills}`, cw - pad - 44, top + 40);
 
-    // weapon icons
-    ctx.textAlign = 'left';
-    ctx.font = '600 15px system-ui, sans-serif';
-    let x = pad + 2;
+    // weapon tiles: big icon, level badge in the corner
+    const tile = 38;
+    let x = pad;
+    const ty = top + 62;
     for (const wpn of g.weapons) {
-      const icon = WEAPONS[wpn.id].icon;
-      ctx.fillText(icon, x, top + 36);
-      ctx.font = '700 10px Fredoka, system-ui, sans-serif';
-      ctx.fillStyle = '#ffd34d';
-      ctx.fillText(String(wpn.level), x + 17, top + 42);
+      ctx.fillStyle = 'rgba(15,12,40,0.7)';
+      ctx.beginPath();
+      ctx.roundRect(x, ty, tile, tile, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.font = '24px system-ui, sans-serif';
       ctx.fillStyle = '#fff';
-      ctx.font = '600 15px system-ui, sans-serif';
-      x += 30;
+      ctx.fillText(WEAPONS[wpn.id].icon, x + tile / 2, ty + tile / 2 + 1);
+      // level badge
+      const bx = x + tile - 4;
+      const by = ty + tile - 4;
+      ctx.fillStyle = wpn.level >= 5 ? '#ff8a3d' : '#ffd34d';
+      ctx.beginPath();
+      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15,12,40,0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#2a1c00';
+      ctx.font = '700 12px Fredoka, system-ui, sans-serif';
+      ctx.fillText(wpn.level >= 5 ? 'M' : String(wpn.level), bx, by + 0.5);
+      x += tile + 8;
+    }
+
+    // big boss health bar
+    const boss = g.boss;
+    if (boss) {
+      const bw = Math.min(cw - 60, 380);
+      const bx = (cw - bw) / 2;
+      const by = ch - 46;
+      ctx.textAlign = 'center';
+      ctx.font = '700 13px Fredoka, system-ui, sans-serif';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(15,12,40,0.7)';
+      ctx.strokeText(ENEMIES[boss.kind].name, cw / 2, by - 2);
+      ctx.fillStyle = boss.angry ? '#ffb347' : '#fff';
+      ctx.fillText(ENEMIES[boss.kind].name, cw / 2, by - 2);
+      ctx.fillStyle = 'rgba(15,12,40,0.75)';
+      ctx.beginPath();
+      ctx.roundRect(bx, by + 6, bw, 12, 6);
+      ctx.fill();
+      ctx.fillStyle = boss.angry ? '#ff7b3d' : '#ff5d7a';
+      ctx.beginPath();
+      ctx.roundRect(bx + 2, by + 8, Math.max(0, (bw - 4) * (boss.hp / boss.maxHp)), 8, 4);
+      ctx.fill();
     }
 
     // boss warning
@@ -587,10 +741,10 @@ export class Renderer {
       ctx.font = '700 26px Fredoka, system-ui, sans-serif';
       ctx.strokeStyle = 'rgba(15,12,40,0.7)';
       ctx.lineWidth = 6;
-      const msg = `${this.bossName} is coming!`;
-      ctx.strokeText(msg, cw / 2, top + 90);
-      ctx.fillStyle = '#ff5d7a';
-      ctx.fillText(msg, cw / 2, top + 90);
+      const msg = this.bossName;
+      ctx.strokeText(msg, cw / 2, top + 135);
+      ctx.fillStyle = this.bannerColor;
+      ctx.fillText(msg, cw / 2, top + 135);
       ctx.globalAlpha = 1;
     }
   }

@@ -21,6 +21,27 @@ function steer(g: Game): [number, number] {
     ax += (dx / d) * w * w * (e.r / 10);
     ay += (dy / d) * w * w * (e.r / 10);
   }
+  // boss attacks: get out of the red zone like a person would
+  for (const e of g.enemies) {
+    if ((e.mode === 'crouch' || e.mode === 'leap') && e.tx !== undefined) {
+      const dx = h.x - e.tx;
+      const dy = h.y - e.ty!;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < 75) {
+        ax += (dx / d) * 6;
+        ay += (dy / d) * 6;
+      }
+    }
+    if (e.mode === 'appear' || e.mode === 'wind' || e.mode === 'scream') {
+      const dx = h.x - e.x;
+      const dy = h.y - e.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < 175) {
+        ax += (dx / d) * 6;
+        ay += (dy / d) * 6;
+      }
+    }
+  }
   const danger = Math.hypot(ax, ay);
   // calm: drift toward the nearest gem, or circle slowly
   if (danger < 0.3) {

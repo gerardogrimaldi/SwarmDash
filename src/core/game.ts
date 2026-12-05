@@ -1,7 +1,7 @@
 import { mulberry32 } from './rng.ts';
 import { pushOut } from './scenery.ts';
 import {
-  SLASH, BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
+  WAIL, POUNCE, SLASH, BASE_MAGNET, BLADES, BOLT, BOMB, ENEMIES, HERO_HP, HERO_R, HERO_SPEED, MAX_ENEMIES, MAX_LEVEL, MIX,
   PASSIVES, PULSE, RUN_TIME, SCRIPT, WEAPONS, ZAP, hpScale, spawnRate, xpNeed,
 } from './defs.ts';
 import type { EnemyKind, PassiveId, WeaponId } from './defs.ts';
@@ -29,6 +29,19 @@ export interface Enemy {
   /** animation offset */
   seed: number;
   dead: boolean;
+  /** boss moves: what it is doing and for how long */
+  mode?: 'walk' | 'crouch' | 'leap' | 'rest' | 'vanish' | 'appear' | 'wind' | 'scream';
+  mt?: number;
+  /** seconds until the next special move */
+  cd?: number;
+  /** leap start and landing spot */
+  sx?: number;
+  sy?: number;
+  tx?: number;
+  ty?: number;
+  angry?: boolean;
+  /** the banshee's scream already hit you this time */
+  struck?: boolean;
 }
 
 export interface Bullet {
@@ -53,7 +66,7 @@ export interface Bomb {
 }
 
 export interface Pickup {
-  kind: 'gem' | 'heart' | 'magnet';
+  kind: 'gem' | 'heart' | 'magnet' | 'chest';
   x: number;
   y: number;
   /** xp for gems */
@@ -88,6 +101,10 @@ export type GameEvent =
   | { type: 'hurt'; dmg: number }
   | { type: 'pickup'; kind: Pickup['kind'] }
   | { type: 'boss'; kind: EnemyKind }
+  | { type: 'warn'; x: number; y: number; r: number; dur: number }
+  | { type: 'land'; x: number; y: number; r: number }
+  | { type: 'angry'; x: number; y: number; kind: EnemyKind }
+  | { type: 'scream'; x: number; y: number; r: number; dur: number }
   | { type: 'levelup' }
   | { type: 'won' }
   | { type: 'lost' };
@@ -99,7 +116,7 @@ export class Game {
   readonly rng: () => number;
   time = 0;
   status: 'playing' | 'won' | 'lost' = 'playing';
-  hero = { x: 0, y: 0, r: HERO_R, hp: HERO_HP, face: 1, moving: false, hurt: 0, ax: 1, ay: 0 };
+  hero = { x: 0, y: 0, r: HERO_R, hp: HERO_HP, face: 1, moving: false, hurt: 0, ax: 1, ay: 0, kx: 0, ky: 0 };
   enemies: Enemy[] = [];
   bullets: Bullet[] = [];
   bombs: Bomb[] = [];
@@ -173,8 +190,10 @@ export class Game {
       mx /= m;
       my /= m;
     }
-    h.x += mx * this.speed * dt;
-    h.y += my * this.speed * dt;
+    h.x += (mx * this.speed + h.kx) * dt;
+    h.y += (my * this.speed + h.ky) * dt;
+    h.kx *= Math.exp(-7 * dt);
+    h.ky *= Math.exp(-7 * dt);
     pushOut(h, h.r);
     h.moving = m > 0.05;
     if (Math.abs(mx) > 0.05) h.face = mx > 0 ? 1 : -1;
@@ -279,6 +298,8 @@ export class Game {
     const fade = Math.exp(-9 * dt);
     const far = this.spawnR * 1.5;
     for (const e of this.enemies) {
+      if (e.kind === 'werewolf' && this.wolf(e, dt)) continue;
+      if (e.kind === 'banshee' && this.wail(e, dt)) continue;
       let dx = h.x - e.x;
       let dy = h.y - e.y;
       let d = Math.hypot(dx, dy) || 1;
@@ -313,6 +334,150 @@ export class Game {
         this.events.push({ type: 'hurt', dmg: e.dmg });
       }
     }
+  }
+
+  /**
+   * Werewolf moves. Returns true when it handled its own movement this step
+   * (crouching, in the air or resting); false lets it walk like other monsters.
+   */
+  private wolf(e: Enemy, dt: number): boolean {
+    const h = this.hero;
+    if (!e.angry && e.hp < e.maxHp * POUNCE.angryAt) {
+      e.angry = true;
+      e.speed *= POUNCE.angrySpeed;
+      this.events.push({ type: 'angry', x: e.x, y: e.y, kind: e.kind });
+    }
+    e.mode ??= 'walk';
+    e.cd ??= 2;
+    e.mt = (e.mt ?? 0) - dt;
+    if (e.mode === 'walk') {
+      e.cd -= dt;
+      const d = Math.hypot(h.x - e.x, h.y - e.y);
+      if (e.cd <= 0 && d < POUNCE.range) {
+        // lock the landing spot where you are now; the red circle shows it
+        e.mode = 'crouch';
+        e.mt = e.angry ? POUNCE.crouchAngry : POUNCE.crouch;
+        e.tx = h.x;
+        e.ty = h.y;
+        this.events.push({ type: 'warn', x: e.tx, y: e.ty, r: POUNCE.radius, dur: e.mt + POUNCE.leap });
+      } else return false;
+    }
+    e.flash = Math.max(0, e.flash - dt);
+    e.cut = Math.max(0, e.cut - dt);
+    e.bite = Math.max(0, e.bite - dt);
+    e.kx = 0;
+    e.ky = 0;
+    if (e.mode === 'crouch') {
+      if (e.mt <= 0) {
+        e.mode = 'leap';
+        e.mt = POUNCE.leap;
+        e.sx = e.x;
+        e.sy = e.y;
+      }
+      return true;
+    }
+    if (e.mode === 'leap') {
+      const u = Math.min(1, 1 - e.mt / POUNCE.leap);
+      e.x = e.sx! + (e.tx! - e.sx!) * u;
+      e.y = e.sy! + (e.ty! - e.sy!) * u;
+      if (e.mt <= 0) {
+        e.mode = 'rest';
+        e.mt = POUNCE.rest;
+        e.cd = e.angry ? POUNCE.everyAngry : POUNCE.every;
+        this.events.push({ type: 'land', x: e.x, y: e.y, r: POUNCE.radius });
+        e.bite = 1; // no bite right after landing
+        const d = Math.hypot(h.x - e.x, h.y - e.y) || 1;
+        if (d < POUNCE.radius + h.r) {
+          h.hp -= POUNCE.dmg;
+          h.hurt = 0.35;
+          h.kx += ((h.x - e.x) / d) * POUNCE.push;
+          h.ky += ((h.y - e.y) / d) * POUNCE.push;
+          this.events.push({ type: 'hurt', dmg: POUNCE.dmg });
+        }
+      }
+      return true;
+    }
+    // resting after a landing: open to hits, doesn't move
+    if (e.mt <= 0) e.mode = 'walk';
+    return true;
+  }
+
+  /** Banshee moves; same contract as wolf() */
+  private wail(e: Enemy, dt: number): boolean {
+    const h = this.hero;
+    if (!e.angry && e.hp < e.maxHp * WAIL.angryAt) {
+      e.angry = true;
+      this.events.push({ type: 'angry', x: e.x, y: e.y, kind: e.kind });
+    }
+    e.mode ??= 'walk';
+    e.cd ??= 3;
+    e.mt = (e.mt ?? 0) - dt;
+    if (e.mode === 'walk') {
+      e.cd -= dt;
+      if (e.cd > 0) return false;
+      e.mode = 'vanish';
+      e.mt = WAIL.vanish;
+    }
+    e.flash = Math.max(0, e.flash - dt);
+    e.cut = Math.max(0, e.cut - dt);
+    e.bite = Math.max(0, e.bite - dt);
+    e.kx = 0;
+    e.ky = 0;
+    if (e.mt > 0) {
+      if (e.mode === 'scream') {
+        // the ring's edge sweeps outward; touching it hurts and throws you back
+        const u = 1 - e.mt / WAIL.scream;
+        const edge = WAIL.radius * u;
+        const d = Math.hypot(h.x - e.x, h.y - e.y) || 1;
+        if (!e.struck && d < edge + h.r && d > edge - 26) {
+          e.struck = true;
+          h.hp -= WAIL.dmg;
+          h.hurt = 0.35;
+          h.kx += ((h.x - e.x) / d) * WAIL.push;
+          h.ky += ((h.y - e.y) / d) * WAIL.push;
+          this.events.push({ type: 'hurt', dmg: WAIL.dmg });
+        }
+      }
+      return true;
+    }
+    switch (e.mode) {
+      case 'vanish': {
+        // reappear next to you
+        const a = this.rng() * Math.PI * 2;
+        e.x = h.x + Math.cos(a) * WAIL.near;
+        e.y = h.y + Math.sin(a) * WAIL.near;
+        e.mode = 'appear';
+        e.mt = WAIL.appear;
+        break;
+      }
+      case 'appear':
+        e.mode = 'wind';
+        e.mt = e.angry ? WAIL.wind * 0.7 : WAIL.wind;
+        this.events.push({ type: 'warn', x: e.x, y: e.y, r: WAIL.radius, dur: e.mt });
+        break;
+      case 'wind':
+        e.mode = 'scream';
+        e.mt = WAIL.scream;
+        e.struck = false;
+        this.events.push({ type: 'scream', x: e.x, y: e.y, r: WAIL.radius, dur: WAIL.scream });
+        break;
+      default:
+        e.mode = 'walk';
+        e.cd = e.angry ? WAIL.everyAngry : WAIL.every;
+    }
+    return true;
+  }
+
+  /** bring in a boss right now (testing helper) */
+  summon(kind: EnemyKind): void {
+    const p = this.ringPoint(this.spawnR * 0.6);
+    this.spawnEnemy(kind, p.x, p.y);
+    this.events.push({ type: 'boss', kind });
+  }
+
+  /** the boss that is alive right now, if any (for the health bar) */
+  get boss(): Enemy | undefined {
+    return this.enemies.find((e) => !e.dead && ENEMIES[e.kind].boss);
   }
 
   private buildGrid(): void {
@@ -401,6 +566,7 @@ export class Game {
       if (d.boss) {
         this.pickups.push({ kind: 'heart', x: e.x + 14, y: e.y, value: 0, pulled: false, speed: 0 });
         this.pickups.push({ kind: 'magnet', x: e.x - 14, y: e.y, value: 0, pulled: false, speed: 0 });
+        this.pickups.push({ kind: 'chest', x: e.x, y: e.y + 16, value: 0, pulled: false, speed: 0 });
       } else {
         const r = this.rng();
         if (r < 0.012) this.pickups.push({ kind: 'heart', x: e.x, y: e.y, value: 0, pulled: false, speed: 0 });
@@ -646,6 +812,7 @@ export class Game {
       if (d < h.r + 6) {
         if (p.kind === 'gem') this.xp += p.value;
         else if (p.kind === 'heart') h.hp = Math.min(this.maxHp, h.hp + 30);
+        else if (p.kind === 'chest') this.pendingLevels++; // a free level-up
         else for (const g of this.pickups) if (g.kind === 'gem') g.pulled = true;
         this.events.push({ type: 'pickup', kind: p.kind });
         continue;

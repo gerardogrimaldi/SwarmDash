@@ -10,7 +10,7 @@ export const BASE_MAGNET = 55;
 export const MAX_ENEMIES = 320;
 export const MAX_LEVEL = 5;
 
-export type EnemyKind = 'zombie' | 'bat' | 'slime' | 'minislime' | 'ghost' | 'mummy' | 'brute' | 'bigslime' | 'king';
+export type EnemyKind = 'zombie' | 'bat' | 'slime' | 'minislime' | 'ghost' | 'mummy' | 'brute' | 'bigslime' | 'king' | 'werewolf' | 'banshee';
 
 export interface EnemyDef {
   name: string;
@@ -40,6 +40,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   mummy: { name: 'Mummy', r: 12, hp: 30, speed: 52, dmg: 9, xp: 3, mass: 1.4 },
   brute: { name: 'Brute', r: 20, hp: 110, speed: 34, dmg: 15, xp: 8, mass: 4 },
   bigslime: { name: 'Big Slime', r: 30, hp: 420, speed: 30, dmg: 12, xp: 30, mass: 10, splits: { kind: 'slime', count: 6 }, boss: true },
+  werewolf: { name: 'Werewolf', r: 28, hp: 2200, speed: 46, dmg: 8, xp: 60, mass: 18, boss: true },
+  banshee: { name: 'Banshee', r: 26, hp: 2400, speed: 40, dmg: 14, xp: 120, mass: 20, boss: true, fly: true, phase: true },
   king: { name: 'Zombie King', r: 34, hp: 2600, speed: 36, dmg: 20, xp: 100, mass: 25, boss: true },
 };
 
@@ -163,6 +165,44 @@ export function xpNeed(level: number): number {
   return Math.round(2 + level * 2.5 + Math.pow(level, 1.65));
 }
 
+/** werewolf pounce: crouch (red circle shows where it lands), leap, short rest */
+export const POUNCE = {
+  every: 4,
+  everyAngry: 2.4,
+  /** only pounces when you are this close */
+  range: 300,
+  crouch: 0.75,
+  crouchAngry: 0.5,
+  leap: 0.45,
+  rest: 0.45,
+  /** landing hits everything inside this radius */
+  radius: 48,
+  dmg: 22,
+  /** angry below this share of health: faster and pounces more often */
+  angryAt: 0.5,
+  angrySpeed: 1.3,
+  /** a landing that hits you also throws you back */
+  push: 380,
+};
+
+/** banshee: fades out, reappears next to you, then screams a ring that hurts and pushes */
+export const WAIL = {
+  every: 5,
+  everyAngry: 3.2,
+  vanish: 0.45,
+  appear: 0.35,
+  /** warning before the scream */
+  wind: 0.6,
+  /** the ring grows to this radius */
+  radius: 150,
+  scream: 0.45,
+  dmg: 18,
+  push: 420,
+  /** how far from you it reappears */
+  near: 120,
+  angryAt: 0.5,
+};
+
 /** which monsters show up when: [from second, weights] */
 export const MIX: [number, Partial<Record<EnemyKind, number>>][] = [
   [0, { zombie: 6, slime: 3 }],
@@ -189,8 +229,9 @@ export const SCRIPT: Script[] = [
   { t: 60, kind: 'ring', enemy: 'bat', count: 22 },
   { t: 120, kind: 'boss', enemy: 'bigslime' },
   { t: 150, kind: 'ring', enemy: 'zombie', count: 32 },
-  { t: 200, kind: 'boss', enemy: 'bigslime' },
+  { t: 200, kind: 'boss', enemy: 'werewolf' },
   { t: 210, kind: 'ring', enemy: 'ghost', count: 26 },
   { t: 240, kind: 'boss', enemy: 'king' },
   { t: 270, kind: 'ring', enemy: 'mummy', count: 34 },
+  { t: 280, kind: 'boss', enemy: 'banshee' },
 ];

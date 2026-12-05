@@ -87,8 +87,253 @@ function zombieBody(ctx: Ctx, r: number, f: number, skin: string, dark: string, 
   ctx.fillRect(r * 0.14, -r * 0.18 + bob, r * 0.07, r * 0.06);
 }
 
-function drawKind(ctx: Ctx, kind: EnemyKind, f: number, r: number): void {
+export interface WolfLook {
+  fur: string;
+  dark: string;
+  belly: string;
+  eye: string;
+  /** torn shorts, or null for none */
+  pants: string | null;
+  glow?: boolean;
+}
+
+export const WOLF_LOOKS: Record<string, WolfLook> = {
+  classic: { fur: '#7f89ad', dark: '#5c648c', belly: '#c3c8de', eye: '#ffd34d', pants: '#5a3ea0' },
+  brown: { fur: '#9a6a4a', dark: '#6e4a33', belly: '#dcb994', eye: '#ffe066', pants: '#3c6fb8' },
+  midnight: { fur: '#4b3f7a', dark: '#33295a', belly: '#8a7fc0', eye: '#7cf7ff', pants: '#c0394b', glow: true },
+};
+
+/** a chunky, cute werewolf standing on two legs, claws up, facing right */
+export function drawWerewolf(ctx: Ctx, r: number, f: number, L: WolfLook): void {
+  shadow(ctx, r, 0.85);
+  const bob = f ? -r * 0.05 : 0;
+  const armA = f ? -r * 0.12 : r * 0.06;
+  // bushy tail
+  ctx.fillStyle = L.dark;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.5, r * 0.25 + bob);
+  ctx.quadraticCurveTo(-r * 1.25, r * 0.3 + bob, -r * 1.15, -r * 0.35 + bob - (f ? r * 0.08 : 0));
+  ctx.quadraticCurveTo(-r * 0.95, -r * 0.05 + bob, -r * 0.45, -r * 0.05 + bob);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = L.belly;
+  ctx.beginPath();
+  ctx.ellipse(-r * 1.12, -r * 0.3 + bob - (f ? r * 0.08 : 0), r * 0.12, r * 0.08, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  // legs and clawed feet
+  for (const [x, lift] of [[-r * 0.42, f ? -r * 0.05 : 0], [r * 0.12, f ? 0 : -r * 0.05]] as [number, number][]) {
+    round(ctx, x, r * 0.35 + lift, r * 0.34, r * 0.55, r * 0.15, L.dark);
+    round(ctx, x - r * 0.04, r * 0.8 + lift, r * 0.46, r * 0.18, r * 0.09, L.dark);
+    ctx.fillStyle = '#f4f0ff';
+    for (let k = 0; k < 3; k++) ctx.fillRect(x + r * 0.06 + k * r * 0.12, r * 0.94 + lift, r * 0.06, r * 0.06);
+  }
+  // back arm, claws up
+  round(ctx, r * 0.25, -r * 0.45 - armA + bob, r * 0.75, r * 0.26, r * 0.13, L.dark);
+  ctx.fillStyle = '#f4f0ff';
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath();
+    const cx = r * 0.98;
+    const cy = -r * 0.44 - armA + bob + k * r * 0.08;
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + r * 0.16, cy - r * 0.03);
+    ctx.lineTo(cx, cy + r * 0.05);
+    ctx.fill();
+  }
+  // torso
+  ellipse(ctx, 0, -r * 0.05 + bob, r * 0.72, r * 0.62, L.fur);
+  ellipse(ctx, r * 0.12, r * 0.02 + bob, r * 0.38, r * 0.42, L.belly);
+  // shoulder fur tufts
+  ctx.fillStyle = L.fur;
+  ctx.beginPath();
+  for (const [x, s] of [[-r * 0.55, -1], [r * 0.5, 1]] as [number, number][]) {
+    ctx.moveTo(x - r * 0.2, -r * 0.45 + bob);
+    ctx.lineTo(x + s * r * 0.15, -r * 0.78 + bob);
+    ctx.lineTo(x + r * 0.2, -r * 0.4 + bob);
+  }
+  ctx.fill();
+  // torn shorts
+  if (L.pants) {
+    ctx.fillStyle = L.pants;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.62, r * 0.18 + bob);
+    ctx.lineTo(r * 0.6, r * 0.18 + bob);
+    ctx.lineTo(r * 0.55, r * 0.5 + bob);
+    ctx.lineTo(r * 0.38, r * 0.42 + bob);
+    ctx.lineTo(r * 0.24, r * 0.55 + bob);
+    ctx.lineTo(r * 0.05, r * 0.46 + bob);
+    ctx.lineTo(-r * 0.2, r * 0.56 + bob);
+    ctx.lineTo(-r * 0.38, r * 0.44 + bob);
+    ctx.lineTo(-r * 0.6, r * 0.52 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(-r * 0.62, r * 0.18 + bob, r * 1.22, r * 0.07);
+  }
+  // head
+  const hx = r * 0.12;
+  const hy = -r * 0.78 + bob;
+  // ears
+  for (const [ex, tilt] of [[-r * 0.3, -1], [r * 0.18, 1]] as [number, number][]) {
+    ctx.fillStyle = L.fur;
+    ctx.beginPath();
+    ctx.moveTo(hx + ex - r * 0.14, hy - r * 0.2);
+    ctx.lineTo(hx + ex + tilt * r * 0.04, hy - r * 0.72);
+    ctx.lineTo(hx + ex + r * 0.18, hy - r * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ff9fb8';
+    ctx.beginPath();
+    ctx.moveTo(hx + ex - r * 0.06, hy - r * 0.26);
+    ctx.lineTo(hx + ex + tilt * r * 0.03, hy - r * 0.58);
+    ctx.lineTo(hx + ex + r * 0.1, hy - r * 0.28);
+    ctx.closePath();
+    ctx.fill();
+  }
+  circle(ctx, hx, hy, r * 0.48, L.fur);
+  // cheek fluff
+  ctx.fillStyle = L.fur;
+  ctx.beginPath();
+  ctx.moveTo(hx - r * 0.45, hy + r * 0.05);
+  ctx.lineTo(hx - r * 0.62, hy + r * 0.28);
+  ctx.lineTo(hx - r * 0.3, hy + r * 0.3);
+  ctx.fill();
+  // snout
+  round(ctx, hx + r * 0.15, hy - r * 0.02, r * 0.62, r * 0.36, r * 0.17, L.belly);
+  circle(ctx, hx + r * 0.74, hy + r * 0.04, r * 0.1, '#1b1530');
+  // mouth and fangs
+  ctx.strokeStyle = '#1b1530';
+  ctx.lineWidth = r * 0.05;
+  ctx.beginPath();
+  ctx.moveTo(hx + r * 0.3, hy + r * 0.24);
+  ctx.quadraticCurveTo(hx + r * 0.5, hy + r * 0.3, hx + r * 0.7, hy + r * 0.22);
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  for (const fx of [r * 0.4, r * 0.6]) {
+    ctx.beginPath();
+    ctx.moveTo(hx + fx - r * 0.04, hy + r * 0.26);
+    ctx.lineTo(hx + fx, hy + r * 0.38);
+    ctx.lineTo(hx + fx + r * 0.04, hy + r * 0.26);
+    ctx.fill();
+  }
+  // eyes with angry brows
+  if (L.glow) {
+    ctx.fillStyle = L.eye;
+    ctx.shadowColor = L.eye;
+    ctx.shadowBlur = r * 0.4;
+  }
+  for (const ex of [-r * 0.14, r * 0.14]) {
+    circle(ctx, hx + ex, hy - r * 0.12, r * 0.11, L.glow ? L.eye : '#fff');
+    if (!L.glow) {
+      circle(ctx, hx + ex + r * 0.03, hy - r * 0.11, r * 0.08, L.eye);
+      circle(ctx, hx + ex + r * 0.04, hy - r * 0.1, r * 0.04, '#1b1530');
+    }
+  }
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#1b1530';
+  ctx.lineWidth = r * 0.06;
+  ctx.beginPath();
+  ctx.moveTo(hx - r * 0.26, hy - r * 0.3);
+  ctx.lineTo(hx - r * 0.05, hy - r * 0.2);
+  ctx.moveTo(hx + r * 0.27, hy - r * 0.3);
+  ctx.lineTo(hx + r * 0.06, hy - r * 0.2);
+  ctx.stroke();
+  // front arm, claws up
+  round(ctx, r * 0.15, -r * 0.2 + armA + bob, r * 0.8, r * 0.28, r * 0.14, L.fur);
+  ctx.fillStyle = '#f4f0ff';
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath();
+    const cx = r * 0.93;
+    const cy = -r * 0.19 + armA + bob + k * r * 0.09;
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + r * 0.18, cy - r * 0.03);
+    ctx.lineTo(cx, cy + r * 0.05);
+    ctx.fill();
+  }
+}
+
+/** a floating banshee: flowing pale dress, long teal hair, screaming face, arms reaching */
+export function drawBanshee(ctx: Ctx, r: number, f: number): void {
+  const lift = f ? -r * 0.1 : 0;
+  ellipse(ctx, 0, r * 1.05, r * 0.55, r * 0.16, 'rgba(10,8,30,0.22)');
+  // long hair streaming behind
+  ctx.fillStyle = '#2c6874';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.2, -r * 0.95 + lift);
+  ctx.bezierCurveTo(-r * 0.9, -r * 0.9 + lift, -r * 0.9, -r * 0.2 + lift, -r * 1.35, r * 0.15 + lift);
+  ctx.bezierCurveTo(-r * 1.0, r * (f ? 0.15 : 0.3) + lift, -r * 0.85, r * 0.0 + lift, -r * 0.55, r * 0.2 + lift);
+  ctx.bezierCurveTo(-r * 0.6, -r * 0.2 + lift, -r * 0.35, -r * 0.4 + lift, -r * 0.2, -r * 0.95 + lift);
+  ctx.fill();
+  // back arm
+  ctx.strokeStyle = '#bfeaf5';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = r * 0.16;
+  ctx.beginPath();
+  ctx.moveTo(r * 0.15, -r * 0.2 + lift);
+  ctx.quadraticCurveTo(r * 0.6, -r * 0.45 + lift, r * 0.95, -r * (f ? 0.75 : 0.6) + lift);
+  ctx.stroke();
+  // flowing dress with a wavy hem and wisps trailing back
+  ctx.fillStyle = 'rgba(215,246,255,0.93)';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.3, -r * 0.3 + lift);
+  ctx.lineTo(r * 0.35, -r * 0.3 + lift);
+  ctx.quadraticCurveTo(r * 0.7, r * 0.3 + lift, r * 0.75, r * 0.75 + lift);
+  const waves = 4;
+  for (let i = 0; i < waves; i++) {
+    const x0 = r * 0.75 - (i * r * 1.5) / waves;
+    const x1 = x0 - (r * 1.5) / waves;
+    ctx.quadraticCurveTo((x0 + x1) / 2, r * (f ? 1.05 : 0.9) + lift - (i % 2) * r * 0.08, x1, r * 0.75 + lift);
+  }
+  ctx.quadraticCurveTo(-r * 1.15, r * 0.95 + lift, -r * 1.2, r * 0.5 + lift);
+  ctx.quadraticCurveTo(-r * 0.75, r * 0.45 + lift, -r * 0.6, r * 0.2 + lift);
+  ctx.quadraticCurveTo(-r * 0.5, -r * 0.1 + lift, -r * 0.3, -r * 0.3 + lift);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(150,215,235,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(r * 0.05, -r * 0.2 + lift);
+  ctx.quadraticCurveTo(r * 0.2, r * 0.4 + lift, r * 0.05, r * 0.8 + lift);
+  ctx.quadraticCurveTo(-r * 0.05, r * 0.4 + lift, r * 0.05, -r * 0.2 + lift);
+  ctx.fill();
+  // head
+  const hx = r * 0.05;
+  const hy = -r * 0.62 + lift;
+  circle(ctx, hx, hy, r * 0.42, '#eafcff');
+  // bangs and side strands
+  ctx.fillStyle = '#2c6874';
+  ctx.beginPath();
+  ctx.arc(hx, hy - r * 0.04, r * 0.45, Math.PI * 1.02, Math.PI * 1.98);
+  ctx.quadraticCurveTo(hx + r * 0.25, hy - r * 0.25, hx, hy - r * 0.3);
+  ctx.quadraticCurveTo(hx - r * 0.25, hy - r * 0.2, hx - r * 0.45, hy);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(hx - r * 0.44, hy - r * 0.05);
+  ctx.quadraticCurveTo(hx - r * 0.55, hy + r * 0.4, hx - r * 0.35, hy + r * 0.6);
+  ctx.quadraticCurveTo(hx - r * 0.3, hy + r * 0.25, hx - r * 0.3, hy);
+  ctx.fill();
+  // hollow eyes with a cold glint, and a screaming mouth
+  ellipse(ctx, hx - r * 0.02, hy + r * 0.0, r * 0.08, r * 0.12, '#1d2a40');
+  ellipse(ctx, hx + r * 0.24, hy + r * 0.0, r * 0.08, r * 0.12, '#1d2a40');
+  circle(ctx, hx + r * 0.0, hy - r * 0.04, r * 0.03, '#9ff4ff');
+  circle(ctx, hx + r * 0.26, hy - r * 0.04, r * 0.03, '#9ff4ff');
+  ellipse(ctx, hx + r * 0.12, hy + r * 0.24, r * 0.07, r * (f ? 0.11 : 0.08), '#1d2a40');
+  ellipse(ctx, hx - r * 0.12, hy + r * 0.14, r * 0.07, r * 0.04, 'rgba(120,200,230,0.5)');
+  ellipse(ctx, hx + r * 0.36, hy + r * 0.14, r * 0.07, r * 0.04, 'rgba(120,200,230,0.5)');
+  // front arm reaching out
+  ctx.strokeStyle = '#d7f6ff';
+  ctx.lineWidth = r * 0.16;
+  ctx.beginPath();
+  ctx.moveTo(r * 0.2, -r * 0.15 + lift);
+  ctx.quadraticCurveTo(r * 0.65, -r * 0.2 + lift, r * 1.0, -r * (f ? 0.35 : 0.5) + lift);
+  ctx.stroke();
+}
+
+export function drawKind(ctx: Ctx, kind: EnemyKind, f: number, r: number): void {
   switch (kind) {
+    case 'banshee':
+      drawBanshee(ctx, r, f);
+      break;
+    case 'werewolf':
+      drawWerewolf(ctx, r, f, WOLF_LOOKS.midnight);
+      break;
     case 'zombie':
       zombieBody(ctx, r, f, '#8fd16a', '#5e9a45', '#5b6fb8');
       break;
@@ -238,8 +483,8 @@ export class Sprites {
     this.cache.clear();
   }
 
-  get(kind: EnemyKind, frame: number, flash: boolean): { img: HTMLCanvasElement; half: number } {
-    const k = `${kind}:${frame}:${flash ? 1 : 0}`;
+  get(kind: EnemyKind, frame: number, flash: boolean, angry = false): { img: HTMLCanvasElement; half: number } {
+    const k = `${kind}:${frame}:${flash ? 1 : 0}:${angry ? 1 : 0}`;
     const r = ENEMIES[kind].r;
     const halfWorld = r * 1.9;
     let img = this.cache.get(k);
@@ -251,10 +496,10 @@ export class Sprites {
       ctx.translate(px / 2, px / 2);
       ctx.scale(this.zoom, this.zoom);
       drawKind(ctx, kind, frame, r);
-      if (flash) {
+      if (flash || angry) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = 'source-atop';
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillStyle = flash ? 'rgba(255,255,255,0.85)' : 'rgba(255,40,70,0.3)';
         ctx.fillRect(0, 0, px, px);
       }
       this.cache.set(k, img);

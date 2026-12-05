@@ -1,7 +1,8 @@
 import './style.css';
 import { Game } from './core/game.ts';
 import type { Choice } from './core/game.ts';
-import { PASSIVES, RUN_TIME, WEAPONS } from './core/defs.ts';
+import { ENEMIES, PASSIVES, RUN_TIME, WEAPONS } from './core/defs.ts';
+import type { EnemyKind } from './core/defs.ts';
 import { Renderer } from './render/renderer.ts';
 
 const BEST_KEY = 'swarmdash.best';
@@ -142,7 +143,10 @@ function showMenu(): void {
 }
 
 // testing helper: ?give=bolt:3,zap starts the run with those weapons (level after the colon)
-const give = (new URLSearchParams(location.search).get('give') ?? '').split(',').filter(Boolean);
+const params = new URLSearchParams(location.search);
+const give = (params.get('give') ?? '').split(',').filter(Boolean);
+// testing helper: ?boss=werewolf brings that boss in at the start of the run
+const testBoss = params.get('boss');
 
 function startRun(): void {
   game = new Game();
@@ -155,6 +159,7 @@ function startRun(): void {
     else game.weapons.push({ id: id as keyof typeof WEAPONS, level, t: 0.3 });
   }
   resize();
+  if (testBoss && testBoss in ENEMIES) game.summon(testBoss as EnemyKind);
   pointer.down = false;
   mode = 'play';
   show(null);
