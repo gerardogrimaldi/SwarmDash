@@ -1,3 +1,4 @@
+declare const process: { env: Record<string, string | undefined> };
 // Headless balance check: a simple dodging bot plays several runs.
 // Run: npm run sim
 import { Game } from '../src/core/game.ts';
@@ -101,7 +102,7 @@ function pick(g: Game): number {
 let wins = 0;
 const rows: string[] = [];
 for (let r = 0; r < RUNS; r++) {
-  const g = new Game(100 + r);
+  const g = new Game(100 + r, (process.env.START as never) || "slash");
   g.setView(420, 900);
   let peak = 0;
   let minHp = Infinity;

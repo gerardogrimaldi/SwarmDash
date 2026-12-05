@@ -239,15 +239,15 @@ export const WAIL = {
   everyAngry: 3.2,
   vanish: 0.45,
   appear: 0.35,
-  /** warning before the scream */
-  wind: 0.6,
+  /** warning before the scream (longer = more time to step out) */
+  wind: 0.85,
   /** the ring grows to this radius */
-  radius: 150,
-  scream: 0.45,
-  dmg: 18,
-  push: 420,
+  radius: 105,
+  scream: 0.5,
+  dmg: 14,
+  push: 320,
   /** how far from you it reappears */
-  near: 120,
+  near: 100,
   angryAt: 0.5,
 };
 

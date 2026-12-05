@@ -128,7 +128,7 @@ export class Game {
   bullets: Bullet[] = [];
   bombs: Bomb[] = [];
   pickups: Pickup[] = [];
-  weapons: Owned[] = [{ id: 'slash', level: 1, t: 0.4 }];
+  weapons: Owned[];
   passives: Record<PassiveId, number> = { might: 0, haste: 0, swift: 0, magnet: 0, vigor: 0, regen: 0 };
   level = 1;
   xp = 0;
@@ -146,8 +146,10 @@ export class Game {
   private nextId = 1;
   private grid = new Map<number, Enemy[]>();
 
-  constructor(seed = Date.now()) {
+  /** start: the weapon picked before the run */
+  constructor(seed = Date.now(), start: WeaponId = 'slash') {
     this.rng = mulberry32(seed);
+    this.weapons = [{ id: start, level: 1, t: 0.4 }];
   }
 
   // ---- stats -------------------------------------------------------------

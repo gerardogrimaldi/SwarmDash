@@ -2,7 +2,7 @@ import './style.css';
 import { Game } from './core/game.ts';
 import type { Choice } from './core/game.ts';
 import { ENEMIES, PASSIVES, RUN_TIME, WEAPONS } from './core/defs.ts';
-import type { EnemyKind } from './core/defs.ts';
+import type { EnemyKind, WeaponId } from './core/defs.ts';
 import { Renderer } from './render/renderer.ts';
 
 const BEST_KEY = 'swarmdash.best';
@@ -23,6 +23,13 @@ app.innerHTML = `
       </ul>
       <button class="btn" id="start">Play</button>
       <p class="best" id="best"></p>
+    </div>
+  </div>
+  <div id="pick" class="overlay">
+    <div class="panel wide">
+      <h2>Choose your weapon</h2>
+      <p class="sub">You start the run with it. A new mix every time!</p>
+      <div class="cards" id="pickCards"></div>
     </div>
   </div>
   <div id="levelup" class="overlay">
@@ -191,8 +198,25 @@ const give = (params.get('give') ?? '').split(',').filter(Boolean);
 // testing helper: ?boss=werewolf brings that boss in at the start of the run
 const testBoss = params.get('boss');
 
-function startRun(): void {
-  game = new Game();
+/** before each run: three different weapons to start with, picked at random */
+function showPick(): void {
+  mode = 'menu';
+  const ids = (Object.keys(WEAPONS) as WeaponId[]).sort(() => Math.random() - 0.5).slice(0, 3);
+  const box = $('pickCards');
+  box.innerHTML = '';
+  for (const id of ids) {
+    const w = WEAPONS[id];
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.innerHTML = `<div class="icon">${w.icon}</div><div class="txt"><b>${w.name}</b><span>${w.desc}</span></div>`;
+    b.addEventListener('click', () => startRun(id));
+    box.appendChild(b);
+  }
+  show('pick');
+}
+
+function startRun(start: WeaponId = 'slash'): void {
+  game = new Game(Date.now(), start);
   for (const g of give) {
     const [id, lv] = g.split(':');
     if (!(id in WEAPONS)) continue;
@@ -270,8 +294,8 @@ function togglePause(): void {
   }
 }
 
-$('start').addEventListener('click', startRun);
-$('again').addEventListener('click', startRun);
+$('start').addEventListener('click', showPick);
+$('again').addEventListener('click', showPick);
 $('pause').addEventListener('click', togglePause);
 $('resume').addEventListener('click', togglePause);
 $('quit').addEventListener('click', showMenu);
